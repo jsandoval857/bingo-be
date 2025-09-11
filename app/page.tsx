@@ -1,7 +1,32 @@
 "use client";
-// @ts-nocheck
 import { useEffect, useState, useRef } from "react";
 import useSocket from "@/lib/useSocket";
+import type { Socket } from "socket.io-client";
+
+interface Jugador {
+  username: string;
+  nombre: string;
+  carton: (number | string)[][];
+  tieneBingo?: boolean;
+  cartonLleno?: boolean;
+}
+
+interface BingoData {
+  ganador: string;
+  username: string;
+  tipoBingo?: string;
+  indiceBingo?: number;
+}
+
+interface UsuarioDesconectado extends Jugador {
+  desconectadoEn: number;
+}
+
+interface GameState {
+  activo: boolean;
+  modoCartonLleno?: boolean;
+  bingoEnVerificacion?: BingoData | null;
+}
 
 /**
  * Obtiene la letra de BINGO correspondiente a un número.
@@ -21,7 +46,11 @@ function getLetraBingo(numero: number): 'B' | 'I' | 'N' | 'G' | 'O' | ''  {
  * Utiliza la API de Síntesis de Voz del navegador para anunciar un número.
  * @param {number} numero - El número a anunciar.
  */
-function cantarNumeroEnVoz({ numero, voice, rate = 1.5 }) {
+function cantarNumeroEnVoz({ numero, voice, rate = 1.5 }: {
+  numero: number;
+  voice: SpeechSynthesisVoice | undefined;
+  rate?: number;
+}) {
   if ('speechSynthesis' in window) {
     // Si hay una síntesis en curso, la cancelamos para evitar que se solapen.
     window.speechSynthesis.cancel();
@@ -44,143 +73,107 @@ function cantarNumeroEnVoz({ numero, voice, rate = 1.5 }) {
 }
 
 export default function HomePage() {
-  const { socket, connected } = useSocket();
-  const [jugadores, setJugadores] = useState([]);
-  const [usuariosDesconectados, setUsuariosDesconectados] = useState([]);
-  const [numeros, setNumeros] = useState([]);
-  const [bingo, setBingo] = useState(null);
-  const [bingoEnVerificacion, setBingoEnVerificacion] = useState(null);
+  // const { socket, connected } = useSocket();
+  const { socket, connected } = useSocket() as { socket: Socket | null; connected: boolean };
+
+  const [jugadores, setJugadores] = useState<Jugador[]>([]);
+  const [usuariosDesconectados, setUsuariosDesconectados] = useState<UsuarioDesconectado[]>([]);
+  const [numeros, setNumeros] = useState<number[]>([]);
+  const [bingo, setBingo] = useState<BingoData | null>(null);
+  const [bingoEnVerificacion, setBingoEnVerificacion] = useState<BingoData | null>(null);
   const [modoCartonLleno, setModoCartonLleno] = useState(false);
-  const [ultimoNumero, setUltimoNumero] = useState(null);
+  const [ultimoNumero, setUltimoNumero] = useState<number | null>(null);
   const [juegoIniciado, setJuegoIniciado] = useState(false);
   const [juegoActivo, setJuegoActivo] = useState(true);
   const [autoMode, setAutoMode] = useState(false);
   const [intervalo, setIntervalo] = useState(5);
   const [tiempoRestante, setTiempoRestante] = useState(0);
-  const autoIntervalRef = useRef(null);
+  const autoIntervalRef = useRef<NodeJS.Timeout | null>(null);
   // --- Estados para la síntesis de voz ---
-  const [voices, setVoices] = useState([]);
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoiceURI, setSelectedVoiceURI] = useState('');
   const [speechRate, setSpeechRate] = useState(0.8);
 
-  const countdownRef = useRef(null);
+  const countdownRef = useRef<NodeJS.Timeout | null>(null);
   // --- Ref para el sonido de BINGO ---
-  const bingoSoundRef = useRef(null);
-
-  const setupDone = useRef(false);
+  const bingoSoundRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
-    console.log("🎯 Estado del host:");
-    console.log("- Socket:", socket);
-    console.log("- Connected:", connected);
-    console.log("- Jugadores:", jugadores);
-    
-    if (!socket || !connected || setupDone.current) {
-      if (!socket || !connected) {
-        console.log("⏳ Esperando conexión...");
-      }
+    if (!socket || !connected) {
+      console.log("⏳ Esperando conexión...");
       return;
     }
 
     console.log("✅ Configurando eventos del host...");
-    setupDone.current = true;
 
-    socket.on("jugadoresActivos", (lista) => {
-      console.log("📝 Jugadores recibidos:", lista);
-      setJugadores(lista);
-    });
-
-    socket.on("usuariosDesconectados", (lista) => {
-      console.log("📝 Usuarios desconectados:", lista);
-      setUsuariosDesconectados(lista);
-    });
-
-    socket.on("numeroAnunciado", (n) => {
-      console.log("🎲 Número anunciado:", n);
-      // Encontramos la voz seleccionada de la lista de voces
+    const handleJugadoresActivos = (lista: Jugador[]) => setJugadores(lista);
+    const handleUsuariosDesconectados = (lista: UsuarioDesconectado[]) => setUsuariosDesconectados(lista);
+    const handleNumeroAnunciado = (n: number) => {
       const selectedVoice = voices.find(v => v.voiceURI === selectedVoiceURI);
-      cantarNumeroEnVoz({ 
-        numero: n, 
-        voice: selectedVoice, 
-        rate: speechRate, });
-      setNumeros((prev) => {
-        if (!prev.includes(n)) {
-          return [...prev, n];
-        }
-        return prev;
-      });
+      cantarNumeroEnVoz({ numero: n, voice: selectedVoice, rate: speechRate });
+      setNumeros((prev) => !prev.includes(n) ? [...prev, n] : prev);
       setUltimoNumero(n);
-    });
-
-    socket.on("numerosAnunciados", (nums) => {
-      console.log("📋 Números históricos recibidos:", nums);
+    };
+    const handleNumerosAnunciados = (nums: number[]) => {
       setNumeros(nums);
-      if (nums.length > 0) {
-        setUltimoNumero(nums[nums.length - 1]);
-      }
-    });
-
-    socket.on("bingoEnVerificacion", (data) => {
-      console.log("🔍 BINGO en verificación:", data);
-      if (bingoSoundRef.current) {
-        bingoSoundRef.current.play();
-      }
+      if (nums.length > 0) setUltimoNumero(nums[nums.length - 1]);
+    };
+    const handleBingoEnVerificacion = (data: BingoData) => {
+      bingoSoundRef.current?.play();
       setBingoEnVerificacion(data);
       setJuegoActivo(false);
       setAutoMode(false);
-      clearInterval(autoIntervalRef.current);
-      clearInterval(countdownRef.current);
-    });
-
-    socket.on("bingoCantado", (data) => {
-      console.log("🏆 BINGO confirmado:", data);
+      if (autoIntervalRef.current) clearInterval(autoIntervalRef.current);
+      if (countdownRef.current) clearInterval(countdownRef.current);
+    };
+    const handleBingoCantado = (data: BingoData) => {
       setBingo(data);
       setBingoEnVerificacion(null);
       setJuegoActivo(false);
       setAutoMode(false);
       setModoCartonLleno(false);
-    });
-
-    socket.on("modoCartonLleno", (data) => {
-      console.log("📋 Modo cartón lleno activado:", data);
+    };
+    const handleModoCartonLleno = () => {
       setModoCartonLleno(true);
       setBingoEnVerificacion(null);
       setAutoMode(false);
-    });
-
-    socket.on("cartonLleno", (data) => {
-      console.log("🎯 Cartón lleno:", data);
-      alert(`🎉 ${data.ganador} completó todo su cartón!`);
-    });
-
-    socket.on("bingoRechazado", (data) => {
-      console.log("❌ BINGO rechazado:", data);
+    };
+    const handleCartonLleno = (data: { ganador: string }) => alert(`🎉 ${data.ganador} completó todo su cartón!`);
+    const handleBingoRechazado = () => {
       setBingoEnVerificacion(null);
       setJuegoActivo(true);
-    });
-
-    socket.on("estadoJuego", (estado) => {
-      console.log("🎮 Estado del juego:", estado);
+    };
+    const handleEstadoJuego = (estado: GameState) => {
       setJuegoActivo(estado.activo);
       setModoCartonLleno(estado.modoCartonLleno || false);
       setBingoEnVerificacion(estado.bingoEnVerificacion || null);
-    });
+    };
+
+    socket.on("jugadoresActivos", handleJugadoresActivos);
+    socket.on("usuariosDesconectados", handleUsuariosDesconectados);
+    socket.on("numeroAnunciado", handleNumeroAnunciado);
+    socket.on("numerosAnunciados", handleNumerosAnunciados);
+    socket.on("bingoEnVerificacion", handleBingoEnVerificacion);
+    socket.on("bingoCantado", handleBingoCantado);
+    socket.on("modoCartonLleno", handleModoCartonLleno);
+    socket.on("cartonLleno", handleCartonLleno);
+    socket.on("bingoRechazado", handleBingoRechazado);
+    socket.on("estadoJuego", handleEstadoJuego);
 
     return () => {
       console.log("🧹 Limpiando eventos del host");
-      socket.off("jugadoresActivos");
-      socket.off("usuariosDesconectados");
-      socket.off("numeroAnunciado");
-      socket.off("numerosAnunciados");
-      socket.off("bingoEnVerificacion");
-      socket.off("bingoCantado");
-      socket.off("modoCartonLleno");
-      socket.off("cartonLleno");
-      socket.off("bingoRechazado");
-      socket.off("estadoJuego");
-      setupDone.current = false;
+      socket.off("jugadoresActivos", handleJugadoresActivos);
+      socket.off("usuariosDesconectados", handleUsuariosDesconectados);
+      socket.off("numeroAnunciado", handleNumeroAnunciado);
+      socket.off("numerosAnunciados", handleNumerosAnunciados);
+      socket.off("bingoEnVerificacion", handleBingoEnVerificacion);
+      socket.off("bingoCantado", handleBingoCantado);
+      socket.off("modoCartonLleno", handleModoCartonLleno);
+      socket.off("cartonLleno", handleCartonLleno);
+      socket.off("bingoRechazado", handleBingoRechazado);
+      socket.off("estadoJuego", handleEstadoJuego);
     };
-  }, [socket, connected]);
+  }, [socket, connected, voices, selectedVoiceURI, speechRate]);
 
   useEffect(() => {
     if (autoMode && juegoIniciado && (juegoActivo || modoCartonLleno) && !bingoEnVerificacion) {
@@ -199,12 +192,12 @@ export default function HomePage() {
       }, 1000);
 
       return () => {
-        clearInterval(autoIntervalRef.current);
-        clearInterval(countdownRef.current);
+        if (autoIntervalRef.current) clearInterval(autoIntervalRef.current);
+        if (countdownRef.current) clearInterval(countdownRef.current);
       };
     } else {
-      clearInterval(autoIntervalRef.current);
-      clearInterval(countdownRef.current);
+      if (autoIntervalRef.current) clearInterval(autoIntervalRef.current);
+      if (countdownRef.current) clearInterval(countdownRef.current);
       setTiempoRestante(0);
     }
   }, [autoMode, juegoIniciado, juegoActivo, modoCartonLleno, bingoEnVerificacion, intervalo]);
@@ -231,7 +224,9 @@ export default function HomePage() {
   // Efecto para inicializar el audio de BINGO
   useEffect(() => {
     // Asegúrate de tener un archivo de sonido en /public/sounds/bingo-sound.mp3
-    bingoSoundRef.current = new Audio('/sounds/bingo-sound.mp3');
+    if (typeof window !== 'undefined') {
+      bingoSoundRef.current = new Audio('/sounds/bingo-sound.mp3');
+    }
   }, []);
 
   function generarNumero() {
@@ -288,8 +283,8 @@ export default function HomePage() {
     setUltimoNumero(null);
     setJuegoActivo(true);
     setModoCartonLleno(false);
-    clearInterval(autoIntervalRef.current);
-    clearInterval(countdownRef.current);
+    if (autoIntervalRef.current) clearInterval(autoIntervalRef.current);
+    if (countdownRef.current) clearInterval(countdownRef.current);
     
     if (socket && connected) {
       socket.emit("juegoReiniciado");
@@ -318,10 +313,10 @@ export default function HomePage() {
     setAutoMode(!autoMode);
   }
 
-  function formatearTiempoDesconexion(timestamp) {
+  function formatearTiempoDesconexion(timestamp: number) {
     const ahora = new Date();
     const desconexion = new Date(timestamp);
-    const diferencia = Math.floor((ahora - desconexion) / 1000);
+    const diferencia = Math.floor((ahora.getTime() - desconexion.getTime()) / 1000);
     
     if (diferencia < 60) return `hace ${diferencia}s`;
     if (diferencia < 3600) return `hace ${Math.floor(diferencia / 60)}m`;
@@ -583,7 +578,6 @@ export default function HomePage() {
               <>
                 <h2 style={{ margin: "0 0 15px 0", color: "#495057" }}>Último número cantado:</h2>
                 <div style={{
-                  display: "inline-block",
                   backgroundColor: "#ff6b6b",
                   color: "white",
                   width: "120px",
@@ -668,7 +662,7 @@ export default function HomePage() {
                 }}>
                   <button 
                     onClick={generarNumero}
-                    disabled={autoMode || (!juegoActivo && !modoCartonLleno) || !connected || bingoEnVerificacion}
+                    disabled={autoMode || (!juegoActivo && !modoCartonLleno) || !connected || bingoEnVerificacion !== null}
                     style={{
                       padding: "15px 25px",
                       fontSize: "18px",
@@ -685,7 +679,7 @@ export default function HomePage() {
 
                   <button 
                     onClick={toggleAutoMode}
-                    disabled={(!juegoActivo && !modoCartonLleno) || !connected || bingoEnVerificacion}
+                    disabled={(!juegoActivo && !modoCartonLleno) || !connected || bingoEnVerificacion !== null}
                     style={{
                       padding: "15px 25px",
                       fontSize: "18px",
