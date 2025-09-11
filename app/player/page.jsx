@@ -29,8 +29,11 @@ export default function PlayerPage() {
   const [jugadores, setJugadores] = useState([]);
   const [ultimoNumero, setUltimoNumero] = useState(null);
   const [bingoGanador, setBingoGanador] = useState(null);
+  const [bingoEnVerificacion, setBingoEnVerificacion] = useState(null);
+  const [modoCartonLleno, setModoCartonLleno] = useState(false);
   const [juegoActivo, setJuegoActivo] = useState(true);
   const [error, setError] = useState("");
+  const [bingoInvalido, setBingoInvalido] = useState(false);
 
   useEffect(() => {
     if (!socket || !connected) return;
@@ -75,27 +78,65 @@ export default function PlayerPage() {
       setJugadores(lista);
     });
 
+    // Escuchar BINGO en verificación
+    socket.on("bingoEnVerificacion", (data) => {
+      setBingoEnVerificacion(data);
+      setJuegoActivo(false);
+    });
+
     // Escuchar cuando alguien canta bingo
     socket.on("bingoCantado", (data) => {
       setBingoGanador(data);
       setJuegoActivo(false);
     });
 
+    // Escuchar modo cartón lleno
+    socket.on("modoCartonLleno", (data) => {
+      setModoCartonLleno(true);
+      setBingoEnVerificacion(null);
+      setJuegoActivo(false);
+    });
+
+    // Escuchar cartón lleno completado
+    socket.on("cartonLleno", (data) => {
+      if (data.username === jugadorData?.username) {
+        alert("🎉 ¡Felicidades! ¡Completaste todo tu cartón!");
+      } else {
+        alert(`🎯 ${data.ganador} completó todo su cartón!`);
+      }
+    });
+
+    // Escuchar BINGO rechazado
+    socket.on("bingoRechazado", (data) => {
+      setBingoEnVerificacion(null);
+      setJuegoActivo(true);
+      setModoCartonLleno(false);
+    });
+
+    // Escuchar BINGO inválido
+    socket.on("bingoInvalido", (data) => {
+      setBingoInvalido(true);
+      alert(`❌ ${data.mensaje}`);
+      setTimeout(() => setBingoInvalido(false), 5000);
+    });
+
     // Escuchar estado del juego
     socket.on("estadoJuego", (estado) => {
       setJuegoActivo(estado.activo);
-      if (estado.activo) {
-        setBingoGanador(null);
-      }
+      setModoCartonLleno(estado.modoCartonLleno || false);
+      setBingoEnVerificacion(estado.bingoEnVerificacion || null);
     });
 
     // Escuchar reinicio de juego
     socket.on("juegoReiniciado", (data) => {
       setNumeros([]);
-      setNumerosMarcados([]);
+      setNumerosMarcados(carton ? ["★"] : []); // Solo reset si hay cartón
       setUltimoNumero(null);
       setBingoGanador(null);
+      setBingoEnVerificacion(null);
+      setModoCartonLleno(false);
       setJuegoActivo(true);
+      setBingoInvalido(false);
       // Opcional: mostrar notificación de reinicio
       alert("🔄 " + data.mensaje);
     });
@@ -111,7 +152,12 @@ export default function PlayerPage() {
       socket.off("numeroAnunciado");
       socket.off("numerosAnunciados");
       socket.off("jugadoresActivos");
+      socket.off("bingoEnVerificacion");
       socket.off("bingoCantado");
+      socket.off("modoCartonLleno");
+      socket.off("cartonLleno");
+      socket.off("bingoRechazado");
+      socket.off("bingoInvalido");
       socket.off("estadoJuego");
       socket.off("juegoReiniciado");
     };
