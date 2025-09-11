@@ -2,6 +2,46 @@
 import { useEffect, useState, useRef } from "react";
 import useSocket from "@/lib/useSocket";
 
+/**
+ * Obtiene la letra de BINGO correspondiente a un número.
+ * @param {number} numero - El número del bingo (1-75).
+ * @returns {string} La letra 'B', 'I', 'N', 'G', 'O' o un string vacío.
+ */
+function getLetraBingo(numero) {
+  if (numero >= 1 && numero <= 15) return 'B';
+  if (numero >= 16 && numero <= 30) return 'I';
+  if (numero >= 31 && numero <= 45) return 'N';
+  if (numero >= 46 && numero <= 60) return 'G';
+  if (numero >= 61 && numero <= 75) return 'O';
+  return '';
+}
+
+/**
+ * Utiliza la API de Síntesis de Voz del navegador para anunciar un número.
+ * @param {number} numero - El número a anunciar.
+ */
+function cantarNumeroEnVoz({ numero, voice, rate = 1.5 }) {
+  if ('speechSynthesis' in window) {
+    // Si hay una síntesis en curso, la cancelamos para evitar que se solapen.
+    window.speechSynthesis.cancel();
+
+    const texto = `${getLetraBingo(numero)}. ${numero}`;
+    const utterance = new SpeechSynthesisUtterance(texto);
+    utterance.rate = rate;
+
+    // Asigna la voz y el idioma correspondientes.
+    if (voice) {
+      utterance.voice = voice;
+      utterance.lang = voice.lang;
+    } else {
+      utterance.lang = 'es-MX'; // Idioma por defecto si no se encuentra la voz
+    }
+    window.speechSynthesis.speak(utterance);
+  } else {
+    console.warn("La API de síntesis de voz no es compatible con este navegador.");
+  }
+}
+
 export default function HomePage() {
   const { socket, connected } = useSocket();
   const [jugadores, setJugadores] = useState([]);
@@ -17,7 +57,15 @@ export default function HomePage() {
   const [intervalo, setIntervalo] = useState(5);
   const [tiempoRestante, setTiempoRestante] = useState(0);
   const autoIntervalRef = useRef(null);
+  // --- Estados para la síntesis de voz ---
+  const [voices, setVoices] = useState([]);
+  const [selectedVoiceURI, setSelectedVoiceURI] = useState('');
+  const [speechRate, setSpeechRate] = useState(0.8);
+
   const countdownRef = useRef(null);
+  // --- Ref para el sonido de BINGO ---
+  const bingoSoundRef = useRef(null);
+
   const setupDone = useRef(false);
 
   useEffect(() => {
@@ -48,6 +96,12 @@ export default function HomePage() {
 
     socket.on("numeroAnunciado", (n) => {
       console.log("🎲 Número anunciado:", n);
+      // Encontramos la voz seleccionada de la lista de voces
+      const selectedVoice = voices.find(v => v.voiceURI === selectedVoiceURI);
+      cantarNumeroEnVoz({ 
+        numero: n, 
+        voice: selectedVoice, 
+        rate: speechRate, });
       setNumeros((prev) => {
         if (!prev.includes(n)) {
           return [...prev, n];
@@ -67,6 +121,9 @@ export default function HomePage() {
 
     socket.on("bingoEnVerificacion", (data) => {
       console.log("🔍 BINGO en verificación:", data);
+      if (bingoSoundRef.current) {
+        bingoSoundRef.current.play();
+      }
       setBingoEnVerificacion(data);
       setJuegoActivo(false);
       setAutoMode(false);
@@ -151,6 +208,31 @@ export default function HomePage() {
     }
   }, [autoMode, juegoIniciado, juegoActivo, modoCartonLleno, bingoEnVerificacion, intervalo]);
 
+  // Efecto para cargar las voces de síntesis de voz
+  useEffect(() => {
+    function loadVoices() {
+      const availableVoices = window.speechSynthesis.getVoices();
+      setVoices(availableVoices);
+      // Si no hay una voz seleccionada, intentamos establecer una por defecto.
+      if (availableVoices.length > 0 && !selectedVoiceURI) {
+        // Damos prioridad a una voz en español si existe.
+        const defaultVoice = availableVoices.find(voice => voice.lang.startsWith('es-')) || availableVoices[0];
+        if (defaultVoice) {
+          setSelectedVoiceURI(defaultVoice.voiceURI);
+        }
+      }
+    }
+    // Las voces se cargan de forma asíncrona
+    window.speechSynthesis.onvoiceschanged = loadVoices;
+    loadVoices(); // Llamada inicial por si ya están cargadas
+  }, []);
+
+  // Efecto para inicializar el audio de BINGO
+  useEffect(() => {
+    // Asegúrate de tener un archivo de sonido en /public/sounds/bingo-sound.mp3
+    bingoSoundRef.current = new Audio('/sounds/bingo-sound.mp3');
+  }, []);
+
   function generarNumero() {
     if (!socket || !connected) {
       console.error("❌ No hay conexión para generar número");
@@ -233,15 +315,6 @@ export default function HomePage() {
 
   function toggleAutoMode() {
     setAutoMode(!autoMode);
-  }
-
-  function getLetraBingo(numero) {
-    if (numero >= 1 && numero <= 15) return 'B';
-    if (numero >= 16 && numero <= 30) return 'I';
-    if (numero >= 31 && numero <= 45) return 'N';
-    if (numero >= 46 && numero <= 60) return 'G';
-    if (numero >= 61 && numero <= 75) return 'O';
-    return '';
   }
 
   function formatearTiempoDesconexion(timestamp) {
@@ -675,6 +748,49 @@ export default function HomePage() {
                 )}
               </div>
             )}
+          </div>
+
+          {/* Controles de Voz */}
+          <div style={{
+            backgroundColor: "white",
+            padding: "20px",
+            borderRadius: "10px",
+            boxShadow: "0 2px 10px rgba(0,0,0,0.1)",
+            marginBottom: 20
+          }}>
+            <h3 style={{ marginTop: 0, color: "#495057" }}>📢 Control de Voz</h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
+              <div>
+                <label htmlFor="voice-select" style={{ display: "block", marginBottom: "5px" }}>Voz (acento):</label>
+                <select
+                  id="voice-select"
+                  value={selectedVoiceURI}
+                  onChange={(e) => setSelectedVoiceURI(e.target.value)}
+                  style={{ width: "100%", padding: "8px", borderRadius: "5px", border: "2px solid #ddd" }}
+                >
+                  {voices.length > 0 ? voices.map(voice => (
+                    <option key={voice.voiceURI} value={voice.voiceURI}>
+                      {`${voice.name} (${voice.lang})`}
+                    </option>
+                  )) : <option>No hay voces en español disponibles</option>}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="rate-slider" style={{ display: "block", marginBottom: "5px" }}>
+                  Velocidad: {speechRate}
+                </label>
+                <input
+                  type="range"
+                  id="rate-slider"
+                  min="0.5"
+                  max="2"
+                  step="0.1"
+                  value={speechRate}
+                  onChange={(e) => setSpeechRate(parseFloat(e.target.value))}
+                  style={{ width: "100%" }}
+                />
+              </div>
+            </div>
           </div>
 
           {/* Historial de números */}
