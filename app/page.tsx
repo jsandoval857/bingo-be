@@ -1,110 +1,578 @@
-import Image from "next/image";
+"use client";
+import { useEffect, useState, useRef } from "react";
+import useSocket from "@/lib/useSocket";
 
-export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+export default function HomePage() {
+  const { socket, connected } = useSocket();
+  const [jugadores, setJugadores] = useState([]);
+  const [numeros, setNumeros] = useState([]);
+  const [bingo, setBingo] = useState(null);
+  const [ultimoNumero, setUltimoNumero] = useState(null);
+  const [juegoIniciado, setJuegoIniciado] = useState(false);
+  const [autoMode, setAutoMode] = useState(false);
+  const [intervalo, setIntervalo] = useState(5);
+  const [tiempoRestante, setTiempoRestante] = useState(0);
+  const autoIntervalRef = useRef(null);
+  const countdownRef = useRef(null);
+  const setupDone = useRef(false);
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+  useEffect(() => {
+    console.log("🎯 Estado del host:");
+    console.log("- Socket:", socket);
+    console.log("- Connected:", connected);
+    console.log("- Jugadores:", jugadores);
+    
+    if (!socket || !connected || setupDone.current) {
+      if (!socket || !connected) {
+        console.log("⏳ Esperando conexión...");
+      }
+      return;
+    }
 
-    <div style={{ padding: 20 }}>
-      <h1>Bienvenido al Bingo</h1>
-      <a href="/host">Soy Anunciador</a>
-      <br/><br/>
-      <a href="/player">Soy Jugador</a>
-    </div>
+    console.log("✅ Configurando eventos del host...");
+    setupDone.current = true;
+
+    socket.on("jugadoresActivos", (lista) => {
+      console.log("📝 Jugadores recibidos:", lista);
+      setJugadores(lista);
+    });
+
+    socket.on("numeroAnunciado", (n) => {
+      console.log("🎲 Número anunciado:", n);
+      setNumeros((prev) => [...prev, n]);
+      setUltimoNumero(n);
+    });
+
+    socket.on("bingoCantado", (ganador) => {
+      console.log("🏆 BINGO cantado por:", ganador);
+      setBingo(ganador);
+      setAutoMode(false);
+      clearInterval(autoIntervalRef.current);
+      clearInterval(countdownRef.current);
+    });
+
+    return () => {
+      console.log("🧹 Limpiando eventos del host");
+      socket.off("jugadoresActivos");
+      socket.off("numeroAnunciado");
+      socket.off("bingoCantado");
+      setupDone.current = false;
+    };
+  }, [socket, connected]);
+
+  useEffect(() => {
+    if (autoMode && juegoIniciado) {
+      autoIntervalRef.current = setInterval(() => {
+        generarNumero();
+      }, intervalo * 1000);
+
+      setTiempoRestante(intervalo);
+      countdownRef.current = setInterval(() => {
+        setTiempoRestante(prev => {
+          if (prev <= 1) {
+            return intervalo;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+
+      return () => {
+        clearInterval(autoIntervalRef.current);
+        clearInterval(countdownRef.current);
+      };
+    } else {
+      clearInterval(autoIntervalRef.current);
+      clearInterval(countdownRef.current);
+      setTiempoRestante(0);
+    }
+  }, [autoMode, juegoIniciado, intervalo]);
+
+  function generarNumero() {
+    if (!socket || !connected) {
+      console.error("❌ No hay conexión para generar número");
+      alert("No hay conexión con el servidor");
+      return;
+    }
+
+    let total = Array.from({ length: 75 }, (_, i) => i + 1);
+    let restantes = total.filter((n) => !numeros.includes(n));
+    
+    if (restantes.length === 0) {
+      alert("🎉 ¡Se terminaron todos los números! Juego completado");
+      setAutoMode(false);
+      return;
+    }
+    
+    let elegido = restantes[Math.floor(Math.random() * restantes.length)];
+    console.log("🎲 Enviando número:", elegido);
+    socket.emit("nuevoNumero", elegido);
+  }
+
+  function iniciarJuego() {
+    console.log("🚀 Iniciando juego...");
+    setJuegoIniciado(true);
+    setBingo(null);
+    setNumeros([]);
+    setUltimoNumero(null);
+    
+    // MEJORA 2: Notificar a todos los jugadores que se reinició el juego
+    if (socket && connected) {
+      socket.emit("juegoReiniciado");
+    }
+  }
+
+  function reiniciarJuego() {
+    console.log("🔄 Reiniciando juego...");
+    setJuegoIniciado(false);
+    setAutoMode(false);
+    setBingo(null);
+    setNumeros([]);
+    setUltimoNumero(null);
+    clearInterval(autoIntervalRef.current);
+    clearInterval(countdownRef.current);
+    
+    // MEJORA 2: Notificar a todos los jugadores que se reinició el juego
+    if (socket && connected) {
+      socket.emit("juegoReiniciado");
+    }
+  }
+
+  function toggleAutoMode() {
+    setAutoMode(!autoMode);
+  }
+
+  function getLetraBingo(numero) {
+    if (numero >= 1 && numero <= 15) return 'B';
+    if (numero >= 16 && numero <= 30) return 'I';
+    if (numero >= 31 && numero <= 45) return 'N';
+    if (numero >= 46 && numero <= 60) return 'G';
+    if (numero >= 61 && numero <= 75) return 'O';
+    return '';
+  }
+
+  if (!connected) {
+    return (
+      <div style={{ 
+        padding: 20, 
+        textAlign: "center",
+        minHeight: "100vh",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "center",
+        alignItems: "center",
+        backgroundColor: "#f8f9fa"
+      }}>
+        <div style={{
+          backgroundColor: "white",
+          padding: "40px",
+          borderRadius: "15px",
+          boxShadow: "0 4px 8px rgba(0,0,0,0.1)"
+        }}>
+          <h2 style={{ color: "#2c5aa0", marginBottom: "20px" }}>🔄 Conectando al servidor...</h2>
+          <p style={{ color: "#6c757d" }}>Espera mientras establecemos la conexión</p>
+          <div style={{
+            width: "50px",
+            height: "50px",
+            border: "5px solid #f3f3f3",
+            borderTop: "5px solid #2c5aa0",
+            borderRadius: "50%",
+            animation: "spin 1s linear infinite",
+            margin: "20px auto"
+          }}></div>
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+        <style jsx>{`
+          @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+          }
+        `}</style>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ 
+      padding: 20, 
+      maxWidth: 1200, 
+      margin: "0 auto",
+      fontFamily: "Arial, sans-serif"
+    }}>
+      {/* Header */}
+      <div style={{ 
+        textAlign: "center", 
+        marginBottom: 30,
+        backgroundColor: "#2c5aa0",
+        color: "white",
+        padding: "20px",
+        borderRadius: "10px",
+        boxShadow: "0 4px 8px rgba(0,0,0,0.1)",
+        position: "relative"
+      }}>
+        <h1 style={{ margin: 0, fontSize: "2.5em" }}>🎤 BINGO - ANUNCIADOR 🎤</h1>
+        <p style={{ margin: "10px 0 0 0", fontSize: "1.2em" }}>
+          Panel de control del juego
+        </p>
+        
+        {/* Botón para ir a jugador */}
+        <div style={{ 
+          position: "absolute", 
+          top: "10px", 
+          left: "20px" 
+        }}>
+          <a 
+            href="/player"
+            style={{
+              backgroundColor: "#28a745",
+              color: "white",
+              padding: "8px 16px",
+              borderRadius: "20px",
+              textDecoration: "none",
+              fontSize: "14px",
+              fontWeight: "bold"
+            }}
+          >
+            🎯 Soy Jugador
+          </a>
+        </div>
+        
+        {/* Indicador de conexión */}
+        <div style={{
+          position: "absolute",
+          top: "10px",
+          right: "20px",
+          padding: "5px 10px",
+          backgroundColor: connected ? "#28a745" : "#dc3545",
+          borderRadius: "15px",
+          fontSize: "12px",
+          fontWeight: "bold"
+        }}>
+          {connected ? "🟢 CONECTADO" : "🔴 DESCONECTADO"}
+        </div>
+      </div>
+
+      {/* Ganador BINGO */}
+      {bingo && (
+        <div style={{
+          backgroundColor: "#4CAF50",
+          color: "white",
+          padding: "20px",
+          borderRadius: "10px",
+          textAlign: "center",
+          marginBottom: "20px",
+          fontSize: "24px",
+          fontWeight: "bold",
+          animation: "pulse 2s infinite"
+        }}>
+          🏆 ¡{bingo} ha cantado BINGO! 🏆
+          <div style={{ marginTop: "10px", fontSize: "16px" }}>
+            <button 
+              onClick={reiniciarJuego}
+              style={{
+                backgroundColor: "white",
+                color: "#4CAF50",
+                border: "none",
+                padding: "10px 20px",
+                borderRadius: "5px",
+                cursor: "pointer",
+                fontWeight: "bold"
+              }}
+            >
+              🔄 Nueva partida
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: "20px", alignItems: "flex-start" }}>
+        
+        {/* Panel principal */}
+        <div style={{ flex: 2 }}>
+          
+          {/* Último número */}
+          <div style={{ 
+            textAlign: "center", 
+            marginBottom: 30,
+            backgroundColor: "#f8f9fa",
+            padding: "30px",
+            borderRadius: "15px",
+            border: "3px solid #dee2e6"
+          }}>
+            {ultimoNumero ? (
+              <>
+                <h2 style={{ margin: "0 0 15px 0", color: "#495057" }}>Último número cantado:</h2>
+                <div style={{
+                  display: "inline-block",
+                  backgroundColor: "#ff6b6b",
+                  color: "white",
+                  width: "120px",
+                  height: "120px",
+                  borderRadius: "50%",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: "48px",
+                  fontWeight: "bold",
+                  margin: "10px",
+                  boxShadow: "0 8px 16px rgba(0,0,0,0.2)"
+                }}>
+                  <div>
+                    <div style={{ fontSize: "24px" }}>{getLetraBingo(ultimoNumero)}</div>
+                    <div>{ultimoNumero}</div>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <p style={{ fontSize: "24px", color: "#6c757d", margin: 0 }}>
+                ⏳ Esperando primer número...
+              </p>
+            )}
+          </div>
+
+          {/* Controles del juego */}
+          <div style={{ 
+            backgroundColor: "white",
+            padding: "25px",
+            borderRadius: "10px",
+            boxShadow: "0 2px 10px rgba(0,0,0,0.1)",
+            marginBottom: 20
+          }}>
+            {!juegoIniciado ? (
+              <div style={{ textAlign: "center" }}>
+                <button 
+                  onClick={iniciarJuego}
+                  disabled={jugadores.length === 0 || !connected}
+                  style={{
+                    padding: "15px 30px",
+                    fontSize: "20px",
+                    backgroundColor: (jugadores.length > 0 && connected) ? "#28a745" : "#ccc",
+                    color: "white",
+                    border: "none",
+                    borderRadius: "8px",
+                    cursor: (jugadores.length > 0 && connected) ? "pointer" : "not-allowed",
+                    fontWeight: "bold"
+                  }}
+                >
+                  🚀 Iniciar Juego
+                </button>
+                {(jugadores.length === 0 || !connected) && (
+                  <p style={{ color: "#dc3545", marginTop: "10px" }}>
+                    ⚠️ {!connected ? "Sin conexión al servidor" : "Esperando jugadores para iniciar"}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div>
+                <div style={{ 
+                  display: "flex", 
+                  gap: "15px", 
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  justifyContent: "center"
+                }}>
+                  <button 
+                    onClick={generarNumero}
+                    disabled={autoMode || bingo || !connected}
+                    style={{
+                      padding: "15px 25px",
+                      fontSize: "18px",
+                      backgroundColor: (autoMode || bingo || !connected) ? "#ccc" : "#007bff",
+                      color: "white",
+                      border: "none",
+                      borderRadius: "8px",
+                      cursor: (autoMode || bingo || !connected) ? "not-allowed" : "pointer",
+                      fontWeight: "bold"
+                    }}
+                  >
+                    🎲 Generar Número
+                  </button>
+
+                  <button 
+                    onClick={toggleAutoMode}
+                    disabled={bingo || !connected}
+                    style={{
+                      padding: "15px 25px",
+                      fontSize: "18px",
+                      backgroundColor: (bingo || !connected) ? "#ccc" : (autoMode ? "#dc3545" : "#ffc107"),
+                      color: autoMode ? "white" : "black",
+                      border: "none",
+                      borderRadius: "8px",
+                      cursor: (bingo || !connected) ? "not-allowed" : "pointer",
+                      fontWeight: "bold"
+                    }}
+                  >
+                    {autoMode ? "⏹️ Detener Auto" : "⏯️ Modo Auto"}
+                  </button>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                    <label>⏱️ Intervalo:</label>
+                    <select 
+                      value={intervalo}
+                      onChange={(e) => setIntervalo(Number(e.target.value))}
+                      disabled={autoMode}
+                      style={{
+                        padding: "8px",
+                        borderRadius: "5px",
+                        border: "2px solid #ddd"
+                      }}
+                    >
+                      <option value={3}>3s</option>
+                      <option value={5}>5s</option>
+                      <option value={10}>10s</option>
+                      <option value={15}>15s</option>
+                      <option value={30}>30s</option>
+                    </select>
+                  </div>
+
+                  <button 
+                    onClick={reiniciarJuego}
+                    style={{
+                      padding: "15px 25px",
+                      fontSize: "18px",
+                      backgroundColor: "#6c757d",
+                      color: "white",
+                      border: "none",
+                      borderRadius: "8px",
+                      cursor: "pointer",
+                      fontWeight: "bold"
+                    }}
+                  >
+                    🔄 Reiniciar
+                  </button>
+                </div>
+
+                {autoMode && tiempoRestante > 0 && (
+                  <div style={{ 
+                    textAlign: "center", 
+                    marginTop: "15px",
+                    fontSize: "20px",
+                    color: "#dc3545"
+                  }}>
+                    ⏳ Próximo número en: <strong>{tiempoRestante}s</strong>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Historial de números */}
+          {numeros.length > 0 && (
+            <div style={{ 
+              backgroundColor: "white",
+              padding: "20px",
+              borderRadius: "10px",
+              boxShadow: "0 2px 10px rgba(0,0,0,0.1)"
+            }}>
+              <h3 style={{ marginTop: 0, color: "#495057" }}>
+                📋 Números cantados ({numeros.length}/75):
+              </h3>
+              <div style={{ 
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(60px, 1fr))",
+                gap: "5px",
+                maxHeight: "200px",
+                overflowY: "auto",
+                padding: "10px",
+                backgroundColor: "#f8f9fa",
+                borderRadius: "5px"
+              }}>
+                {numeros.map((num, index) => (
+                  <div 
+                    key={index}
+                    style={{
+                      backgroundColor: num === ultimoNumero ? "#ff6b6b" : "#28a745",
+                      color: "white",
+                      padding: "8px",
+                      borderRadius: "5px",
+                      textAlign: "center",
+                      fontSize: "14px",
+                      fontWeight: "bold"
+                    }}
+                  >
+                    {getLetraBingo(num)}-{num}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Panel lateral - Jugadores */}
+        <div style={{ flex: 1, minWidth: "250px" }}>
+          <div style={{ 
+            backgroundColor: "white",
+            padding: "20px",
+            borderRadius: "10px",
+            boxShadow: "0 2px 10px rgba(0,0,0,0.1)",
+            position: "sticky",
+            top: "20px"
+          }}>
+            <h3 style={{ marginTop: 0, color: "#495057" }}>
+              👥 Jugadores activos ({jugadores.length}):
+            </h3>
+            
+            {jugadores.length === 0 ? (
+              <p style={{ 
+                color: "#6c757d", 
+                fontStyle: "italic",
+                textAlign: "center",
+                padding: "20px"
+              }}>
+                ⏳ Esperando jugadores...
+              </p>
+            ) : (
+              <ul style={{ 
+                listStyle: "none", 
+                padding: 0,
+                maxHeight: "300px",
+                overflowY: "auto"
+              }}>
+                {jugadores.map((jugador, index) => (
+                  <li 
+                    key={index}
+                    style={{
+                      backgroundColor: "#f8f9fa",
+                      margin: "8px 0",
+                      padding: "12px 15px",
+                      borderRadius: "8px",
+                      border: "1px solid #dee2e6",
+                      fontSize: "16px",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px"
+                    }}
+                  >
+                    <span style={{ fontSize: "20px" }}>🎯</span>
+                    <strong>{jugador.nombre}</strong>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div style={{ 
+              marginTop: "20px",
+              padding: "15px",
+              backgroundColor: "#f8f9fa",
+              borderRadius: "8px"
+            }}>
+              <h4 style={{ margin: "0 0 10px 0", color: "#495057" }}>📊 Estadísticas:</h4>
+              <p style={{ margin: "5px 0" }}>🔢 Números restantes: {75 - numeros.length}</p>
+              <p style={{ margin: "5px 0" }}>⏱️ Estado: {juegoIniciado ? (autoMode ? "🟢 Automático" : "🟡 Manual") : "⏸️ En espera"}</p>
+              <p style={{ margin: "5px 0" }}>🔗 Conexión: {connected ? "🟢 Activa" : "🔴 Perdida"}</p>
+              {numeros.length > 0 && (
+                <p style={{ margin: "5px 0" }}>📈 Progreso: {Math.round((numeros.length / 75) * 100)}%</p>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <style jsx>{`
+        @keyframes pulse {
+          0% { transform: scale(1); }
+          50% { transform: scale(1.05); }
+          100% { transform: scale(1); }
+        }
+      `}</style>
     </div>
   );
 }
