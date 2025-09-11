@@ -810,13 +810,10 @@ export default function HomePage() {
                     }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <span>{usuario.nombre}</span>
+                      <span>{usuario.nombre} [@{usuario.username}]</span>
                       <span style={{ fontSize: "11px", color: "#999" }}>
                         {formatearTiempoDesconexion(usuario.desconectadoEn)}
                       </span>
-                    </div>
-                    <div style={{ fontSize: "11px", color: "#666", marginTop: "3px" }}>
-                      @{usuario.username}
                     </div>
                   </li>
                 ))}

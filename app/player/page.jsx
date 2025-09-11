@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import useSocket from "@/lib/useSocket";
+import BingoCard from "@/app/components/BingoCard";
 
 function generarCarton() {
   let carton = [];
@@ -222,6 +223,15 @@ export default function PlayerPage() {
     }
   }
 
+  function getLetraBingo(numero) {
+    if (numero >= 1 && numero <= 15) return 'B';
+    if (numero >= 16 && numero <= 30) return 'I';
+    if (numero >= 31 && numero <= 45) return 'N';
+    if (numero >= 46 && numero <= 60) return 'G';
+    if (numero >= 61 && numero <= 75) return 'O';
+    return '';
+  }
+
   function estaEnCarton(numero) {
     if (!carton || numero === "★") return false;
     
@@ -346,16 +356,16 @@ export default function PlayerPage() {
       {/* Header */}
       <div style={{ 
         textAlign: "center", 
-        marginBottom: 30,
+        marginBottom: 20,
         backgroundColor: "#2c5aa0",
         color: "white",
-        padding: "20px",
+        padding: "30px 20px 10px",
         borderRadius: "10px",
         boxShadow: "0 4px 8px rgba(0,0,0,0.1)",
         position: "relative"
       }}>
-        <h1 style={{ margin: 0, fontSize: "2.5em" }}>🎯 BINGO PLAYER 🎯</h1>
-        <p style={{ margin: "10px 0 0 0", fontSize: "1.2em" }}>
+        <h1 style={{ margin: 0, fontSize: "2.0em" }}>🎯BINGO PLAYER🎯</h1>
+        <p style={{ margin: "0 0 0 0", fontSize: "1.2em" }}>
           {jugadorData ? `¡Hola ${jugadorData.nombre}!` : "Selecciona tu usuario"}
         </p>
         
@@ -422,6 +432,7 @@ export default function PlayerPage() {
                 fontSize: "16px",
                 borderRadius: "8px",
                 border: "2px solid #ddd",
+                margin: "10px",
                 marginRight: "15px",
                 minWidth: "250px",
                 backgroundColor: "white"
@@ -479,116 +490,115 @@ export default function PlayerPage() {
         </div>
       ) : (
         <div>
+          {/* Panel superior con último número y números cantados */}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-            <h2>🎯 Jugador: {jugadorData.nombre}</h2>
+
             <div style={{ textAlign: "center" }}>
               {ultimoNumero && (
                 <div style={{ 
-                  backgroundColor: "#ff6b6b", 
-                  color: "white", 
-                  padding: "10px 20px", 
+                  display: "inline-block",
+                  backgroundColor: "#ff6b6b",
+                  color: "white",
+                  width: "60px",
+                  height: "60px",
                   borderRadius: "50%",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
                   fontSize: "24px",
                   fontWeight: "bold",
-                  minWidth: "60px",
-                  display: "inline-block"
+                  margin: "10px",
+                  boxShadow: "0 8px 16px rgba(0,0,0,0.2)"
                 }}>
-                  {ultimoNumero}
+                  <div>
+                    <div style={{ fontSize: "22px", marginBottom: "-10px" }}>{getLetraBingo(ultimoNumero)}</div>
+                    <div>{ultimoNumero}</div>
+                  </div>
                 </div>
               )}
               <p style={{ margin: "5px 0 0 0", fontSize: "14px" }}>
                 Último número
               </p>
             </div>
-          </div>
 
-          <div style={{ display: "flex", gap: "20px", alignItems: "flex-start" }}>
-            {/* Cartón de bingo */}
+              {numeros.length > 0 && (
+                <div>
+                  <h4>🔢 Números cantados ({numeros.length}):</h4>
+                  <div style={{ 
+                    maxHeight: "120px", 
+                    overflowY: "auto",
+                    border: "1px solid #ccc",
+                    padding: "10px",
+                    borderRadius: "5px",
+                    backgroundColor: "#f9f9f9"
+                  }}>
+                    <div style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(5, 1fr)",
+                      gap: "5px"
+                    }}>
+                      {numeros.map((num, index) => {
+                        const estaMarcado = numerosMarcados.includes(num);
+                        const enCarton = estaEnCarton(num);
+                        
+                        return (
+                          <div key={index} style={{ 
+                            padding: "8px 4px",
+                            backgroundColor: estaMarcado ? "#90EE90" : 
+                                           (enCarton ? "#ffeb3b" : "#e3f2fd"),
+                            borderRadius: "4px",
+                            textAlign: "center",
+                            fontSize: "12px",
+                            fontWeight: "bold",
+                            color: estaMarcado ? "#006400" : "#333",
+                            border: num === ultimoNumero ? "2px solid #ff6b6b" : "1px solid #ddd"
+                          }}>
+                            {getLetraBingo(num)}-{num}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  
+                  <div style={{ 
+                    marginTop: 10, 
+                    fontSize: "12px", 
+                    color: "#666" 
+                  }}>
+                    <div style={{ display: "flex", gap: "10px", justifyContent: "center" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "3px" }}>
+                        <div style={{width: "12px", height: "12px", backgroundColor: "#90EE90", border: "1px solid #333"}}></div>
+                        <span>Marcado</span>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "3px" }}>
+                        <div style={{width: "12px", height: "12px", backgroundColor: "#ffeb3b", border: "1px solid #333"}}></div>
+                        <span>En mi cartón</span>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "3px" }}>
+                        <div style={{width: "12px", height: "12px", backgroundColor: "#e3f2fd", border: "1px solid #333"}}></div>
+                        <span>No tengo</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+          </div>
+          
+          {/* Cartón de bingo */}
+          <div style={{ display: "flex", justifyContent: "center", alignItems: "center" }}>
             <div>
               <h3>📋 Tu cartón</h3>
-              <p style={{ fontSize: "14px", color: "#666", marginBottom: "10px" }}>
+              <p style={{ fontSize: "12px", color: "#666", marginBottom: "10px" }}>
                 💡 Haz clic en los números anunciados para marcarlos
               </p>
               
-              <table style={{ border: "2px solid #333", borderCollapse: "collapse" }}>
-                <thead>
-                  <tr>
-                    {["B", "I", "N", "G", "O"].map((letra, i) => (
-                      <th 
-                        key={letra}
-                        style={{
-                          backgroundColor: "#2c5aa0",
-                          color: "white",
-                          padding: "10px",
-                          fontSize: "18px",
-                          fontWeight: "bold",
-                          width: "60px",
-                          height: "50px",
-                          textAlign: "center"
-                        }}
-                      >
-                        {letra}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {Array.from({ length: 5 }, (_, fila) => (
-                    <tr key={fila}>
-                      {Array.from({ length: 5 }, (_, col) => {
-                        let val = carton[col][fila];
-                        let esLibre = val === "★";
-                        let fueCantado = numeros.includes(val);
-                        let estaMarcado = numerosMarcados.includes(val) || esLibre;
-                        let puedeMarcar = fueCantado && !esLibre && juegoActivo;
-                        
-                        return (
-                          <td
-                            key={col}
-                            onClick={() => puedeMarcar && marcarNumero(val)}
-                            style={{
-                              background: estaMarcado ? "#90EE90" : 
-                                        (fueCantado ? "#ffeb3b" : "white"),
-                              width: "60px",
-                              height: "60px",
-                              textAlign: "center",
-                              fontSize: "18px",
-                              fontWeight: "bold",
-                              border: "1px solid #333",
-                              color: estaMarcado ? "#006400" : 
-                                    (fueCantado ? "#333" : "#666"),
-                              cursor: puedeMarcar ? "pointer" : "default",
-                              transition: "all 0.3s ease",
-                              position: "relative"
-                            }}
-                            title={
-                              esLibre ? "Espacio libre" :
-                              fueCantado ? 
-                                (estaMarcado ? "Clic para desmarcar" : "Clic para marcar") :
-                                "Esperando que sea cantado"
-                            }
-                          >
-                            {val}
-                            {estaMarcado && !esLibre && (
-                              <div style={{
-                                position: "absolute",
-                                top: "50%",
-                                left: "50%",
-                                transform: "translate(-50%, -50%)",
-                                fontSize: "30px",
-                                color: "#006400",
-                                pointerEvents: "none"
-                              }}>
-                                ✓
-                              </div>
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <BingoCard
+                carton={carton}
+                numeros={numeros}
+                numerosMarcados={numerosMarcados}
+                juegoActivo={juegoActivo}
+                onMarcarNumero={marcarNumero}
+              />
               
               <div style={{ textAlign: "center", marginTop: 20 }}>
                 <button 
@@ -630,8 +640,9 @@ export default function PlayerPage() {
                 </div>
               </div>
             </div>
+          </div>
 
-            {/* Panel lateral */}
+            {/* Panel inferior */}
             <div style={{ minWidth: "250px" }}>
               <div style={{ marginBottom: 20 }}>
                 <h3>📊 Estadísticas</h3>
@@ -641,67 +652,6 @@ export default function PlayerPage() {
                 <p>🎮 Estado: {juegoActivo ? "🟢 Activo" : "🔴 Pausado"}</p>
               </div>
 
-              {numeros.length > 0 && (
-                <div>
-                  <h4>🔢 Números cantados:</h4>
-                  <div style={{ 
-                    maxHeight: "200px", 
-                    overflowY: "auto",
-                    border: "1px solid #ccc",
-                    padding: "10px",
-                    borderRadius: "5px",
-                    backgroundColor: "#f9f9f9"
-                  }}>
-                    <div style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(5, 1fr)",
-                      gap: "5px"
-                    }}>
-                      {numeros.map((num, index) => {
-                        const estaMarcado = numerosMarcados.includes(num);
-                        const enCarton = estaEnCarton(num);
-                        
-                        return (
-                          <div key={index} style={{ 
-                            padding: "8px 4px",
-                            backgroundColor: estaMarcado ? "#90EE90" : 
-                                           (enCarton ? "#ffeb3b" : "#e3f2fd"),
-                            borderRadius: "4px",
-                            textAlign: "center",
-                            fontSize: "12px",
-                            fontWeight: "bold",
-                            color: estaMarcado ? "#006400" : "#333",
-                            border: num === ultimoNumero ? "2px solid #ff6b6b" : "1px solid #ddd"
-                          }}>
-                            {num}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  
-                  <div style={{ 
-                    marginTop: 10, 
-                    fontSize: "12px", 
-                    color: "#666" 
-                  }}>
-                    <div style={{ display: "flex", gap: "10px", justifyContent: "center" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "3px" }}>
-                        <div style={{width: "12px", height: "12px", backgroundColor: "#90EE90", border: "1px solid #333"}}></div>
-                        <span>Marcado</span>
-                      </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: "3px" }}>
-                        <div style={{width: "12px", height: "12px", backgroundColor: "#ffeb3b", border: "1px solid #333"}}></div>
-                        <span>En mi cartón</span>
-                      </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: "3px" }}>
-                        <div style={{width: "12px", height: "12px", backgroundColor: "#e3f2fd", border: "1px solid #333"}}></div>
-                        <span>No tengo</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
 
               {/* Lista de otros jugadores */}
               {jugadores.length > 0 && (
@@ -729,7 +679,6 @@ export default function PlayerPage() {
                 </div>
               )}
             </div>
-          </div>
         </div>
       )}
     </div>
