@@ -39,6 +39,26 @@ export default function PlayerPage() {
   useEffect(() => {
     if (!socket || !connected) return;
 
+    // Intentar reconectar si hay datos guardados en localStorage
+    const savedDataJSON = localStorage.getItem("bingoPlayerData");
+    if (savedDataJSON) {
+      try {
+        const { username, carton: savedCarton } = JSON.parse(savedDataJSON);
+        if (username && savedCarton) {
+          // Establecer el estado desde localStorage para una UI más rápida
+          setCarton(savedCarton);
+          // Re-registrar al jugador en el servidor para que se una a la partida activa
+          socket.emit("registrarJugador", {
+            username: username,
+            carton: savedCarton,
+          });
+        }
+      } catch (e) {
+        console.error("Error al parsear datos de localStorage:", e);
+        localStorage.removeItem("bingoPlayerData");
+      }
+    }
+
     // Escuchar usuarios disponibles
     socket.on("usuariosDisponibles", (usuarios) => {
       setUsuariosDisponibles(usuarios);
@@ -133,16 +153,19 @@ export default function PlayerPage() {
 
     // Escuchar reinicio de juego
     socket.on("juegoReiniciado", (data) => {
+      // Limpiar el estado del juego para el jugador
       setNumeros([]);
-      setNumerosMarcados(carton ? ["★"] : []); // Solo reset si hay cartón
+      setNumerosMarcados([]);
       setUltimoNumero(null);
       setBingoGanador(null);
       setBingoEnVerificacion(null);
       setModoCartonLleno(false);
+      // setCarton(null);
+      // setJugadorData(null);
       setJuegoActivo(true);
       setBingoInvalido(false);
       // Opcional: mostrar notificación de reinicio
-      alert("🔄 " + data.mensaje);
+      // alert("🔄 " + data.mensaje);
     });
 
     // Pedir usuarios disponibles al conectar
@@ -181,6 +204,12 @@ export default function PlayerPage() {
     const c = generarCarton();
     setCarton(c);
     setNumerosMarcados([]); // Resetear números marcados
+
+    // Guardar datos del jugador y cartón en localStorage
+    localStorage.setItem(
+      "bingoPlayerData",
+      JSON.stringify({ username: selectedUser, carton: c })
+    );
 
     // Registrar jugador con el servidor
     socket.emit("registrarJugador", {
@@ -594,8 +623,8 @@ export default function PlayerPage() {
 
               {numeros.length > 0 && (
                 <div>
-                  <h4>🔢 Números cantados ({numeros.length}):</h4>
-                  <div style={{ 
+                  <h4>🔢 Números cantados ({numeros.length}/75):</h4>
+                  <div style={{
                     maxHeight: "120px", 
                     overflowY: "auto",
                     border: "1px solid #ccc",
@@ -605,10 +634,10 @@ export default function PlayerPage() {
                   }}>
                     <div style={{
                       display: "grid",
-                      gridTemplateColumns: "repeat(5, 1fr)",
+                      gridTemplateColumns: "repeat(7, 1fr)",
                       gap: "5px"
                     }}>
-                      {numeros.map((num, index) => {
+                      {[...numeros].reverse().map((num, index) => {
                         const estaMarcado = numerosMarcados.includes(num);
                         const enCarton = estaEnCarton(num);
                         
@@ -743,7 +772,7 @@ export default function PlayerPage() {
                           border: "1px solid #dee2e6",
                           fontSize: "14px"
                         }}>
-                          🎯 {jugador.nombre}
+                          🎯 {jugador.nombre} [@{jugador.username}]
                         </div>
                       ))}
                   </div>

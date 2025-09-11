@@ -745,48 +745,6 @@ export default function HomePage() {
             )}
           </div>
 
-          {/* Controles de Voz */}
-          <div style={{
-            backgroundColor: "white",
-            padding: "20px",
-            borderRadius: "10px",
-            boxShadow: "0 2px 10px rgba(0,0,0,0.1)",
-            marginBottom: 20
-          }}>
-            <h3 style={{ marginTop: 0, color: "#495057" }}>📢 Control de Voz</h3>
-            <div style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
-              <div>
-                <label htmlFor="voice-select" style={{ display: "block", marginBottom: "5px" }}>Voz (acento):</label>
-                <select
-                  id="voice-select"
-                  value={selectedVoiceURI}
-                  onChange={(e) => setSelectedVoiceURI(e.target.value)}
-                  style={{ width: "100%", padding: "8px", borderRadius: "5px", border: "2px solid #ddd" }}
-                >
-                  {voices.length > 0 ? voices.map(voice => (
-                    <option key={voice.voiceURI} value={voice.voiceURI}>
-                      {`${voice.name} (${voice.lang})`}
-                    </option>
-                  )) : <option>No hay voces en español disponibles</option>}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="rate-slider" style={{ display: "block", marginBottom: "5px" }}>
-                  Velocidad: {speechRate}
-                </label>
-                <input
-                  type="range"
-                  id="rate-slider"
-                  min="0.5"
-                  max="2"
-                  step="0.1"
-                  value={speechRate}
-                  onChange={(e) => setSpeechRate(parseFloat(e.target.value))}
-                  style={{ width: "100%" }}
-                />
-              </div>
-            </div>
-          </div>
 
           {/* Historial de números */}
           {numeros.length > 0 && (
@@ -961,6 +919,48 @@ export default function HomePage() {
         </div>
       </div>
 
+          {/* Controles de Voz */}
+          <div style={{
+            backgroundColor: "white",
+            padding: "20px",
+            borderRadius: "10px",
+            boxShadow: "0 2px 10px rgba(0,0,0,0.1)",
+            marginBottom: 20
+          }}>
+            <h3 style={{ marginTop: 0, color: "#495057" }}>📢 Control de Voz</h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
+              <div>
+                <label htmlFor="voice-select" style={{ display: "block", marginBottom: "5px" }}>Voz (acento):</label>
+                <select
+                  id="voice-select"
+                  value={selectedVoiceURI}
+                  onChange={(e) => setSelectedVoiceURI(e.target.value)}
+                  style={{ width: "100%", padding: "8px", borderRadius: "5px", border: "2px solid #ddd" }}
+                >
+                  {voices.length > 0 ? voices.map(voice => (
+                    <option key={voice.voiceURI} value={voice.voiceURI}>
+                      {`${voice.name} (${voice.lang})`}
+                    </option>
+                  )) : <option>No hay voces en español disponibles</option>}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="rate-slider" style={{ display: "block", marginBottom: "5px" }}>
+                  Velocidad: {speechRate}
+                </label>
+                <input
+                  type="range"
+                  id="rate-slider"
+                  min="0.5"
+                  max="2"
+                  step="0.1"
+                  value={speechRate}
+                  onChange={(e) => setSpeechRate(parseFloat(e.target.value))}
+                  style={{ width: "100%" }}
+                />
+              </div>
+            </div>
+          </div>
       <style jsx>{`
         @keyframes pulse {
           0% { transform: scale(1); }

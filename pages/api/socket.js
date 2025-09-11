@@ -175,7 +175,7 @@ export default function handler(req, res) {
         io.emit("usuariosDesconectados", usuariosDesconectados);
         io.emit("usuariosDisponibles", nuevosUsuariosDisponibles);
         
-        console.log("📊 Jugadores actuales:", jugadores.map(j => j.nombre));
+        console.log("Jugadores actuales:", jugadores.map(j => j.nombre));
       });
 
       // Manejar nuevo número generado por el host
