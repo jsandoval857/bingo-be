@@ -7,7 +7,7 @@ import useSocket from "@/lib/useSocket";
  * @param {number} numero - El número del bingo (1-75).
  * @returns {string} La letra 'B', 'I', 'N', 'G', 'O' o un string vacío.
  */
-function getLetraBingo(numero) {
+function getLetraBingo(numero: number): 'B' | 'I' | 'N' | 'G' | 'O' | ''  {
   if (numero >= 1 && numero <= 15) return 'B';
   if (numero >= 16 && numero <= 30) return 'I';
   if (numero >= 31 && numero <= 45) return 'N';
