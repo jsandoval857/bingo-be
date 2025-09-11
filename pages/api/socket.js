@@ -1,7 +1,16 @@
 import { Server } from "socket.io";
 
+// Lista predefinida de usuarios
+const USUARIOS_REGISTRADOS = [
+  { nombre: "Jose Sandoval", username: "jsandov2" },
+  { nombre: "Gabriel Marchant", username: "gmarchan" },
+  { nombre: "Guido Olave", username: "golave" },
+  { nombre: "Ninoska Dorante", username: "ndorante" }
+];
+
 let jugadores = [];
 let numerosAnunciados = [];
+let juegoActivo = true;
 
 export default function handler(req, res) {
   if (!res.socket.server.io) {
@@ -19,32 +28,62 @@ export default function handler(req, res) {
     io.on("connection", (socket) => {
       console.log("✅ Nuevo cliente conectado:", socket.id);
       
-      // Enviar jugadores activos al conectarse
+      // Enviar datos iniciales al conectarse
       socket.emit("jugadoresActivos", jugadores);
+      socket.emit("usuariosDisponibles", USUARIOS_REGISTRADOS);
+      socket.emit("estadoJuego", { activo: juegoActivo });
       
-      // Registrar nuevo jugador
-      socket.on("registrarJugador", (nombre, carton) => {
-        console.log("📝 Jugador registrado:", nombre);
+      // Si hay números anunciados, enviarlos
+      if (numerosAnunciados.length > 0) {
+        socket.emit("numerosAnunciados", numerosAnunciados);
+      }
+      
+      // Registrar nuevo jugador con validación de usuario
+      socket.on("registrarJugador", (datosJugador) => {
+        const { username, carton } = datosJugador;
+        console.log("📝 Intento de registro:", username);
         
-        // Verificar si el jugador ya existe
-        const jugadorExistente = jugadores.find(j => j.nombre === nombre);
-        if (!jugadorExistente) {
-          const nuevoJugador = {
-            id: socket.id,
-            nombre: nombre,
-            carton: carton
-          };
-          
-          jugadores.push(nuevoJugador);
-          
-          // Notificar a todos los clientes sobre la lista actualizada
-          io.emit("jugadoresActivos", jugadores);
-          console.log("📊 Jugadores actuales:", jugadores.map(j => j.nombre));
+        // Verificar que el usuario existe en la lista
+        const usuarioValido = USUARIOS_REGISTRADOS.find(u => u.username === username);
+        if (!usuarioValido) {
+          socket.emit("errorRegistro", { mensaje: "Usuario no válido" });
+          return;
         }
+        
+        // Verificar si el usuario ya está conectado
+        const jugadorExistente = jugadores.find(j => j.username === username);
+        if (jugadorExistente) {
+          socket.emit("errorRegistro", { mensaje: "Este usuario ya está conectado" });
+          return;
+        }
+        
+        const nuevoJugador = {
+          id: socket.id,
+          nombre: usuarioValido.nombre,
+          username: username,
+          carton: carton,
+          numerosMarcados: [] // Para tracking de números marcados
+        };
+        
+        jugadores.push(nuevoJugador);
+        
+        // Confirmar registro exitoso
+        socket.emit("registroExitoso", {
+          jugador: {
+            nombre: usuarioValido.nombre,
+            username: username
+          }
+        });
+        
+        // Notificar a todos los clientes sobre la lista actualizada
+        io.emit("jugadoresActivos", jugadores);
+        console.log("📊 Jugadores actuales:", jugadores.map(j => j.nombre));
       });
 
       // Manejar nuevo número generado por el host
       socket.on("nuevoNumero", (numero) => {
+        if (!juegoActivo) return;
+        
         console.log("🎲 Nuevo número anunciado:", numero);
         
         // Agregar a la lista de números anunciados si no está ya
@@ -57,8 +96,33 @@ export default function handler(req, res) {
         }
       });
 
+      // Manejar cuando un jugador marca un número
+      socket.on("marcarNumero", (numero) => {
+        const jugador = jugadores.find(j => j.id === socket.id);
+        if (jugador && juegoActivo) {
+          if (!jugador.numerosMarcados.includes(numero)) {
+            jugador.numerosMarcados.push(numero);
+            console.log(`✅ ${jugador.nombre} marcó el número ${numero}`);
+          }
+        }
+      });
+
+      // Manejar cuando un jugador desmarca un número
+      socket.on("desmarcarNumero", (numero) => {
+        const jugador = jugadores.find(j => j.id === socket.id);
+        if (jugador && juegoActivo) {
+          const index = jugador.numerosMarcados.indexOf(numero);
+          if (index > -1) {
+            jugador.numerosMarcados.splice(index, 1);
+            console.log(`❌ ${jugador.nombre} desmarcó el número ${numero}`);
+          }
+        }
+      });
+
       // Manejar cuando un jugador canta BINGO
       socket.on("bingo", () => {
+        if (!juegoActivo) return;
+        
         console.log("🎉 Un jugador cantó BINGO:", socket.id);
         
         // Encontrar el jugador que cantó BINGO
@@ -67,43 +131,48 @@ export default function handler(req, res) {
         if (jugadorGanador) {
           console.log("🏆 Ganador:", jugadorGanador.nombre);
           
+          // Desactivar el juego
+          juegoActivo = false;
+          
           // Notificar a todos sobre el ganador
-          io.emit("bingoCantado", jugadorGanador.nombre);
+          io.emit("bingoCantado", {
+            ganador: jugadorGanador.nombre,
+            username: jugadorGanador.username,
+            carton: jugadorGanador.carton,
+            numerosMarcados: jugadorGanador.numerosMarcados
+          });
+          
+          // Actualizar estado del juego
+          io.emit("estadoJuego", { activo: false });
         }
       });
 
-      // MEJORA 2: Manejar reinicio de juego desde el host
+      // Manejar reinicio de juego desde el host
       socket.on("juegoReiniciado", () => {
-        console.log("🔄 Host reinició el juego - notificando a jugadores...");
+        console.log("🔄 Host reinició el juego - limpiando estado...");
         numerosAnunciados = [];
+        juegoActivo = true;
         
-        // Notificar a todos los jugadores que deben recargar/reingresar
+        // Limpiar números marcados de todos los jugadores
+        jugadores.forEach(jugador => {
+          jugador.numerosMarcados = [];
+        });
+        
+        // Notificar a todos los jugadores
         io.emit("juegoReiniciado", {
-          mensaje: "El anunciador ha reiniciado el juego. Por favor, vuelve a ingresar.",
+          mensaje: "El juego ha sido reiniciado",
           timestamp: new Date().toISOString()
         });
         
-        // Limpiar la lista de jugadores para forzar re-registro
-        jugadores = [];
-        io.emit("jugadoresActivos", []);
+        // Enviar estado limpio
+        io.emit("numerosAnunciados", []);
+        io.emit("estadoJuego", { activo: true });
+        io.emit("jugadoresActivos", jugadores);
       });
 
-      // Manejar actualización de cartón de jugador
-      socket.on("actualizarCarton", (nuevoCarton) => {
-        console.log("🔄 Jugador actualizó cartón:", socket.id);
-        
-        // Encontrar y actualizar el cartón del jugador
-        const jugador = jugadores.find(j => j.id === socket.id);
-        if (jugador) {
-          jugador.carton = nuevoCarton;
-          console.log(`📝 Cartón actualizado para ${jugador.nombre}`);
-          
-          // Opcional: notificar que el cartón se actualizó
-          socket.emit("cartonActualizado", {
-            mensaje: "Cartón actualizado exitosamente",
-            carton: nuevoCarton
-          });
-        }
+      // Obtener lista de usuarios disponibles
+      socket.on("obtenerUsuarios", () => {
+        socket.emit("usuariosDisponibles", USUARIOS_REGISTRADOS);
       });
 
       // Manejar desconexión
@@ -126,7 +195,10 @@ export default function handler(req, res) {
         console.log("🧹 Limpiando todo el estado del servidor...");
         jugadores = [];
         numerosAnunciados = [];
+        juegoActivo = true;
         io.emit("jugadoresActivos", []);
+        io.emit("numerosAnunciados", []);
+        io.emit("estadoJuego", { activo: true });
         io.emit("estadoLimpiado");
       });
     });

@@ -9,6 +9,7 @@ export default function HomePage() {
   const [bingo, setBingo] = useState(null);
   const [ultimoNumero, setUltimoNumero] = useState(null);
   const [juegoIniciado, setJuegoIniciado] = useState(false);
+  const [juegoActivo, setJuegoActivo] = useState(true);
   const [autoMode, setAutoMode] = useState(false);
   const [intervalo, setIntervalo] = useState(5);
   const [tiempoRestante, setTiempoRestante] = useState(0);
@@ -39,29 +40,50 @@ export default function HomePage() {
 
     socket.on("numeroAnunciado", (n) => {
       console.log("🎲 Número anunciado:", n);
-      setNumeros((prev) => [...prev, n]);
+      setNumeros((prev) => {
+        if (!prev.includes(n)) {
+          return [...prev, n];
+        }
+        return prev;
+      });
       setUltimoNumero(n);
     });
 
-    socket.on("bingoCantado", (ganador) => {
-      console.log("🏆 BINGO cantado por:", ganador);
-      setBingo(ganador);
+    socket.on("numerosAnunciados", (nums) => {
+      console.log("📋 Números históricos recibidos:", nums);
+      setNumeros(nums);
+      if (nums.length > 0) {
+        setUltimoNumero(nums[nums.length - 1]);
+      }
+    });
+
+    socket.on("bingoCantado", (data) => {
+      console.log("🏆 BINGO cantado por:", data);
+      setBingo(data);
+      setJuegoActivo(false);
       setAutoMode(false);
       clearInterval(autoIntervalRef.current);
       clearInterval(countdownRef.current);
+    });
+
+    socket.on("estadoJuego", (estado) => {
+      console.log("🎮 Estado del juego:", estado);
+      setJuegoActivo(estado.activo);
     });
 
     return () => {
       console.log("🧹 Limpiando eventos del host");
       socket.off("jugadoresActivos");
       socket.off("numeroAnunciado");
+      socket.off("numerosAnunciados");
       socket.off("bingoCantado");
+      socket.off("estadoJuego");
       setupDone.current = false;
     };
   }, [socket, connected]);
 
   useEffect(() => {
-    if (autoMode && juegoIniciado) {
+    if (autoMode && juegoIniciado && juegoActivo) {
       autoIntervalRef.current = setInterval(() => {
         generarNumero();
       }, intervalo * 1000);
@@ -85,12 +107,17 @@ export default function HomePage() {
       clearInterval(countdownRef.current);
       setTiempoRestante(0);
     }
-  }, [autoMode, juegoIniciado, intervalo]);
+  }, [autoMode, juegoIniciado, juegoActivo, intervalo]);
 
   function generarNumero() {
     if (!socket || !connected) {
       console.error("❌ No hay conexión para generar número");
       alert("No hay conexión con el servidor");
+      return;
+    }
+
+    if (!juegoActivo) {
+      console.log("⏸️ Juego no activo, no se puede generar número");
       return;
     }
 
@@ -112,10 +139,8 @@ export default function HomePage() {
     console.log("🚀 Iniciando juego...");
     setJuegoIniciado(true);
     setBingo(null);
-    setNumeros([]);
-    setUltimoNumero(null);
+    setJuegoActivo(true);
     
-    // MEJORA 2: Notificar a todos los jugadores que se reinició el juego
     if (socket && connected) {
       socket.emit("juegoReiniciado");
     }
@@ -128,10 +153,10 @@ export default function HomePage() {
     setBingo(null);
     setNumeros([]);
     setUltimoNumero(null);
+    setJuegoActivo(true);
     clearInterval(autoIntervalRef.current);
     clearInterval(countdownRef.current);
     
-    // MEJORA 2: Notificar a todos los jugadores que se reinició el juego
     if (socket && connected) {
       socket.emit("juegoReiniciado");
     }
@@ -255,26 +280,34 @@ export default function HomePage() {
         <div style={{
           backgroundColor: "#4CAF50",
           color: "white",
-          padding: "20px",
-          borderRadius: "10px",
+          padding: "25px",
+          borderRadius: "15px",
           textAlign: "center",
           marginBottom: "20px",
           fontSize: "24px",
           fontWeight: "bold",
-          animation: "pulse 2s infinite"
+          animation: "pulse 2s infinite",
+          boxShadow: "0 8px 16px rgba(76, 175, 80, 0.3)"
         }}>
-          🏆 ¡{bingo} ha cantado BINGO! 🏆
-          <div style={{ marginTop: "10px", fontSize: "16px" }}>
+          <div style={{ marginBottom: "15px" }}>
+            🏆 ¡{bingo.ganador} ha cantado BINGO! 🏆
+          </div>
+          <div style={{ fontSize: "16px", marginBottom: "15px", opacity: 0.9 }}>
+            Usuario: @{bingo.username}
+          </div>
+          <div style={{ marginTop: "15px" }}>
             <button 
               onClick={reiniciarJuego}
               style={{
                 backgroundColor: "white",
                 color: "#4CAF50",
                 border: "none",
-                padding: "10px 20px",
-                borderRadius: "5px",
+                padding: "12px 25px",
+                borderRadius: "8px",
                 cursor: "pointer",
-                fontWeight: "bold"
+                fontWeight: "bold",
+                fontSize: "16px",
+                boxShadow: "0 4px 8px rgba(0,0,0,0.2)"
               }}
             >
               🔄 Nueva partida
@@ -328,6 +361,21 @@ export default function HomePage() {
             )}
           </div>
 
+          {/* Estado del juego */}
+          {!juegoActivo && bingo && (
+            <div style={{
+              backgroundColor: "#fff3cd",
+              border: "1px solid #ffeaa7",
+              color: "#856404",
+              padding: "15px",
+              borderRadius: "8px",
+              marginBottom: "20px",
+              textAlign: "center"
+            }}>
+              ⏸️ Juego pausado - Un jugador ha cantado BINGO
+            </div>
+          )}
+
           {/* Controles del juego */}
           <div style={{ 
             backgroundColor: "white",
@@ -371,15 +419,15 @@ export default function HomePage() {
                 }}>
                   <button 
                     onClick={generarNumero}
-                    disabled={autoMode || bingo || !connected}
+                    disabled={autoMode || !juegoActivo || !connected}
                     style={{
                       padding: "15px 25px",
                       fontSize: "18px",
-                      backgroundColor: (autoMode || bingo || !connected) ? "#ccc" : "#007bff",
+                      backgroundColor: (autoMode || !juegoActivo || !connected) ? "#ccc" : "#007bff",
                       color: "white",
                       border: "none",
                       borderRadius: "8px",
-                      cursor: (autoMode || bingo || !connected) ? "not-allowed" : "pointer",
+                      cursor: (autoMode || !juegoActivo || !connected) ? "not-allowed" : "pointer",
                       fontWeight: "bold"
                     }}
                   >
@@ -388,15 +436,15 @@ export default function HomePage() {
 
                   <button 
                     onClick={toggleAutoMode}
-                    disabled={bingo || !connected}
+                    disabled={!juegoActivo || !connected}
                     style={{
                       padding: "15px 25px",
                       fontSize: "18px",
-                      backgroundColor: (bingo || !connected) ? "#ccc" : (autoMode ? "#dc3545" : "#ffc107"),
+                      backgroundColor: (!juegoActivo || !connected) ? "#ccc" : (autoMode ? "#dc3545" : "#ffc107"),
                       color: autoMode ? "white" : "black",
                       border: "none",
                       borderRadius: "8px",
-                      cursor: (bingo || !connected) ? "not-allowed" : "pointer",
+                      cursor: (!juegoActivo || !connected) ? "not-allowed" : "pointer",
                       fontWeight: "bold"
                     }}
                   >
@@ -440,7 +488,7 @@ export default function HomePage() {
                   </button>
                 </div>
 
-                {autoMode && tiempoRestante > 0 && (
+                {autoMode && tiempoRestante > 0 && juegoActivo && (
                   <div style={{ 
                     textAlign: "center", 
                     marginTop: "15px",
@@ -485,7 +533,8 @@ export default function HomePage() {
                       borderRadius: "5px",
                       textAlign: "center",
                       fontSize: "14px",
-                      fontWeight: "bold"
+                      fontWeight: "bold",
+                      border: num === ultimoNumero ? "2px solid #333" : "none"
                     }}
                   >
                     {getLetraBingo(num)}-{num}
@@ -535,14 +584,16 @@ export default function HomePage() {
                       padding: "12px 15px",
                       borderRadius: "8px",
                       border: "1px solid #dee2e6",
-                      fontSize: "16px",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "8px"
+                      fontSize: "16px"
                     }}
                   >
-                    <span style={{ fontSize: "20px" }}>🎯</span>
-                    <strong>{jugador.nombre}</strong>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "5px" }}>
+                      <span style={{ fontSize: "20px" }}>🎯</span>
+                      <strong>{jugador.nombre}</strong>
+                    </div>
+                    <div style={{ fontSize: "12px", color: "#666", paddingLeft: "28px" }}>
+                      @{jugador.username}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -556,7 +607,13 @@ export default function HomePage() {
             }}>
               <h4 style={{ margin: "0 0 10px 0", color: "#495057" }}>📊 Estadísticas:</h4>
               <p style={{ margin: "5px 0" }}>🔢 Números restantes: {75 - numeros.length}</p>
-              <p style={{ margin: "5px 0" }}>⏱️ Estado: {juegoIniciado ? (autoMode ? "🟢 Automático" : "🟡 Manual") : "⏸️ En espera"}</p>
+              <p style={{ margin: "5px 0" }}>
+                ⏱️ Estado: {juegoIniciado ? 
+                  (juegoActivo ? 
+                    (autoMode ? "🟢 Automático" : "🟡 Manual") : 
+                    "🔴 BINGO cantado") : 
+                  "⏸️ En espera"}
+              </p>
               <p style={{ margin: "5px 0" }}>🔗 Conexión: {connected ? "🟢 Activa" : "🔴 Perdida"}</p>
               {numeros.length > 0 && (
                 <p style={{ margin: "5px 0" }}>📈 Progreso: {Math.round((numeros.length / 75) * 100)}%</p>

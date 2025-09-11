@@ -20,19 +20,54 @@ function generarCarton() {
 
 export default function PlayerPage() {
   const { socket, connected } = useSocket();
-  const [nombre, setNombre] = useState("");
+  const [selectedUser, setSelectedUser] = useState("");
+  const [usuariosDisponibles, setUsuariosDisponibles] = useState([]);
+  const [jugadorData, setJugadorData] = useState(null);
   const [carton, setCarton] = useState(null);
   const [numeros, setNumeros] = useState([]);
+  const [numerosMarcados, setNumerosMarcados] = useState([]);
   const [jugadores, setJugadores] = useState([]);
   const [ultimoNumero, setUltimoNumero] = useState(null);
+  const [bingoGanador, setBingoGanador] = useState(null);
+  const [juegoActivo, setJuegoActivo] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     if (!socket || !connected) return;
 
+    // Escuchar usuarios disponibles
+    socket.on("usuariosDisponibles", (usuarios) => {
+      setUsuariosDisponibles(usuarios);
+    });
+
+    // Escuchar confirmación de registro
+    socket.on("registroExitoso", (data) => {
+      setJugadorData(data.jugador);
+      setError("");
+    });
+
+    // Escuchar errores de registro
+    socket.on("errorRegistro", (data) => {
+      setError(data.mensaje);
+    });
+
     // Escuchar números anunciados
     socket.on("numeroAnunciado", (n) => {
-      setNumeros((prev) => [...prev, n]);
+      setNumeros((prev) => {
+        if (!prev.includes(n)) {
+          return [...prev, n];
+        }
+        return prev;
+      });
       setUltimoNumero(n);
+    });
+
+    // Escuchar histórico de números al conectarse
+    socket.on("numerosAnunciados", (nums) => {
+      setNumeros(nums);
+      if (nums.length > 0) {
+        setUltimoNumero(nums[nums.length - 1]);
+      }
     });
 
     // Escuchar jugadores activos
@@ -41,37 +76,97 @@ export default function PlayerPage() {
     });
 
     // Escuchar cuando alguien canta bingo
-    socket.on("bingoCantado", (nombreGanador) => {
-      alert(`¡${nombreGanador} ha cantado BINGO! 🎉`);
+    socket.on("bingoCantado", (data) => {
+      setBingoGanador(data);
+      setJuegoActivo(false);
     });
+
+    // Escuchar estado del juego
+    socket.on("estadoJuego", (estado) => {
+      setJuegoActivo(estado.activo);
+      if (estado.activo) {
+        setBingoGanador(null);
+      }
+    });
+
+    // Escuchar reinicio de juego
+    socket.on("juegoReiniciado", (data) => {
+      setNumeros([]);
+      setNumerosMarcados([]);
+      setUltimoNumero(null);
+      setBingoGanador(null);
+      setJuegoActivo(true);
+      // Opcional: mostrar notificación de reinicio
+      alert("🔄 " + data.mensaje);
+    });
+
+    // Pedir usuarios disponibles al conectar
+    socket.emit("obtenerUsuarios");
 
     // Cleanup
     return () => {
+      socket.off("usuariosDisponibles");
+      socket.off("registroExitoso");
+      socket.off("errorRegistro");
       socket.off("numeroAnunciado");
+      socket.off("numerosAnunciados");
       socket.off("jugadoresActivos");
       socket.off("bingoCantado");
+      socket.off("estadoJuego");
+      socket.off("juegoReiniciado");
     };
   }, [socket, connected]);
 
-  function iniciar() {
-    if (!nombre.trim()) {
-      alert("Por favor ingresa tu nombre");
+  function iniciarJuego() {
+    if (!selectedUser) {
+      setError("Por favor selecciona un usuario");
       return;
     }
 
     if (!socket || !connected) {
-      alert("No hay conexión con el servidor");
+      setError("No hay conexión con el servidor");
       return;
     }
 
     const c = generarCarton();
     setCarton(c);
-    socket.emit("registrarJugador", nombre.trim(), c);
+    setNumerosMarcados([]); // Resetear números marcados
+
+    // Registrar jugador con el servidor
+    socket.emit("registrarJugador", {
+      username: selectedUser,
+      carton: c
+    });
+  }
+
+  function marcarNumero(numero) {
+    if (!juegoActivo || numero === "★") return;
+
+    // Solo permitir marcar números que han sido anunciados
+    if (!numeros.includes(numero)) {
+      return;
+    }
+
+    const yaEstaMarcado = numerosMarcados.includes(numero);
+    
+    if (yaEstaMarcado) {
+      // Desmarcar número
+      setNumerosMarcados(prev => prev.filter(n => n !== numero));
+      if (socket) {
+        socket.emit("desmarcarNumero", numero);
+      }
+    } else {
+      // Marcar número
+      setNumerosMarcados(prev => [...prev, numero]);
+      if (socket) {
+        socket.emit("marcarNumero", numero);
+      }
+    }
   }
 
   function cantarBingo() {
-    if (!socket || !connected) {
-      alert("No hay conexión con el servidor");
+    if (!socket || !connected || !juegoActivo) {
+      alert("No se puede cantar BINGO en este momento");
       return;
     }
 
@@ -81,83 +176,265 @@ export default function PlayerPage() {
     }
   }
 
-  function verificarBingo() {
-    if (!carton) return false;
+  function estaEnCarton(numero) {
+    if (!carton || numero === "★") return false;
     
-    // Verificar líneas horizontales, verticales y diagonales
-    // Aquí podrías agregar lógica de verificación automática
-    // Por simplicidad, dejamos que el usuario decida
+    for (let col = 0; col < 5; col++) {
+      for (let fila = 0; fila < 5; fila++) {
+        if (carton[col][fila] === numero) {
+          return true;
+        }
+      }
+    }
     return false;
   }
 
   // Estados de carga y conexión
   if (!connected) {
     return (
-      <div style={{ padding: 20, textAlign: "center" }}>
-        <h2>🔄 Conectando al juego...</h2>
-        <p>Espera mientras nos conectamos al servidor</p>
+      <div style={{ 
+        padding: 20, 
+        textAlign: "center",
+        minHeight: "100vh",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "center",
+        alignItems: "center",
+        backgroundColor: "#f8f9fa"
+      }}>
+        <div style={{
+          backgroundColor: "white",
+          padding: "40px",
+          borderRadius: "15px",
+          boxShadow: "0 4px 8px rgba(0,0,0,0.1)"
+        }}>
+          <h2 style={{ color: "#2c5aa0", marginBottom: "20px" }}>🔄 Conectando al juego...</h2>
+          <p style={{ color: "#6c757d" }}>Espera mientras nos conectamos al servidor</p>
+          <div style={{
+            width: "50px",
+            height: "50px",
+            border: "5px solid #f3f3f3",
+            borderTop: "5px solid #2c5aa0",
+            borderRadius: "50%",
+            animation: "spin 1s linear infinite",
+            margin: "20px auto"
+          }}></div>
+        </div>
+        <style jsx>{`
+          @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+          }
+        `}</style>
       </div>
     );
   }
 
   return (
-    <div style={{ padding: 20, maxWidth: 800, margin: "0 auto" }}>
-      <h1 style={{ textAlign: "center", color: "#2c5aa0" }}>🎱 BINGO 🎱</h1>
-      
-      {!carton ? (
+    <div style={{ 
+      padding: 20, 
+      maxWidth: 1000, 
+      margin: "0 auto",
+      position: "relative"
+    }}>
+      {/* Overlay de BINGO ganador */}
+      {bingoGanador && (
+        <div style={{
+          position: "fixed",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: "rgba(0, 0, 0, 0.8)",
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          zIndex: 1000
+        }}>
+          <div style={{
+            backgroundColor: "white",
+            padding: "40px",
+            borderRadius: "20px",
+            textAlign: "center",
+            maxWidth: "500px",
+            boxShadow: "0 10px 30px rgba(0,0,0,0.3)"
+          }}>
+            <h1 style={{ 
+              color: "#4CAF50", 
+              fontSize: "48px", 
+              margin: "0 0 20px 0",
+              animation: "pulse 2s infinite"
+            }}>
+              🏆 ¡BINGO! 🏆
+            </h1>
+            <h2 style={{ color: "#333", marginBottom: "20px" }}>
+              {bingoGanador.ganador}
+            </h2>
+            <p style={{ color: "#666", fontSize: "18px", marginBottom: "30px" }}>
+              {bingoGanador.ganador === jugadorData?.nombre ? 
+                "¡Felicidades, has ganado!" : 
+                "ha cantado BINGO y ganado la partida"}
+            </p>
+            <div style={{
+              padding: "20px",
+              backgroundColor: "#f8f9fa",
+              borderRadius: "10px",
+              marginBottom: "20px"
+            }}>
+              <p style={{ margin: 0, color: "#666" }}>
+                El juego está pausado. Espera a que el anunciador inicie una nueva partida.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <style jsx>{`
+        @keyframes pulse {
+          0% { transform: scale(1); }
+          50% { transform: scale(1.05); }
+          100% { transform: scale(1); }
+        }
+      `}</style>
+
+      {/* Header */}
+      <div style={{ 
+        textAlign: "center", 
+        marginBottom: 30,
+        backgroundColor: "#2c5aa0",
+        color: "white",
+        padding: "20px",
+        borderRadius: "10px",
+        boxShadow: "0 4px 8px rgba(0,0,0,0.1)",
+        position: "relative"
+      }}>
+        <h1 style={{ margin: 0, fontSize: "2.5em" }}>🎯 BINGO PLAYER 🎯</h1>
+        <p style={{ margin: "10px 0 0 0", fontSize: "1.2em" }}>
+          {jugadorData ? `¡Hola ${jugadorData.nombre}!` : "Selecciona tu usuario"}
+        </p>
+        
+        {/* Botón para ir al host */}
+        <div style={{ 
+          position: "absolute", 
+          top: "10px", 
+          left: "20px" 
+        }}>
+          <a 
+            href="/"
+            style={{
+              backgroundColor: "#28a745",
+              color: "white",
+              padding: "8px 16px",
+              borderRadius: "20px",
+              textDecoration: "none",
+              fontSize: "14px",
+              fontWeight: "bold"
+            }}
+          >
+            🎤 Soy Host
+          </a>
+        </div>
+        
+        {/* Indicador de conexión */}
+        <div style={{
+          position: "absolute",
+          top: "10px",
+          right: "20px",
+          padding: "5px 10px",
+          backgroundColor: connected ? "#28a745" : "#dc3545",
+          borderRadius: "15px",
+          fontSize: "12px",
+          fontWeight: "bold"
+        }}>
+          {connected ? "🟢 CONECTADO" : "🔴 DESCONECTADO"}
+        </div>
+      </div>
+
+      {!carton || !jugadorData ? (
         <div style={{ textAlign: "center", marginTop: 50 }}>
-          <h2>Únete al juego</h2>
+          <h2>Selecciona tu usuario</h2>
+          
+          {error && (
+            <div style={{
+              backgroundColor: "#ffebee",
+              color: "#c62828",
+              padding: "15px",
+              borderRadius: "8px",
+              marginBottom: "20px",
+              border: "1px solid #ffcdd2"
+            }}>
+              ⚠️ {error}
+            </div>
+          )}
+          
           <div style={{ marginBottom: 20 }}>
-            <input
-              type="text"
-              placeholder="Ingresa tu nombre"
-              value={nombre}
-              onChange={(e) => setNombre(e.target.value)}
-              onKeyPress={(e) => e.key === "Enter" && iniciar()}
+            <select
+              value={selectedUser}
+              onChange={(e) => setSelectedUser(e.target.value)}
               style={{
-                padding: "10px 15px",
+                padding: "12px 20px",
                 fontSize: "16px",
-                borderRadius: "5px",
-                border: "2px solid #ccc",
-                marginRight: "10px",
-                width: "200px"
-              }}
-              maxLength={20}
-            />
-            <button 
-              onClick={iniciar}
-              disabled={!nombre.trim()}
-              style={{
-                padding: "10px 20px",
-                fontSize: "16px",
-                backgroundColor: nombre.trim() ? "#4CAF50" : "#ccc",
-                color: "white",
-                border: "none",
-                borderRadius: "5px",
-                cursor: nombre.trim() ? "pointer" : "not-allowed"
+                borderRadius: "8px",
+                border: "2px solid #ddd",
+                marginRight: "15px",
+                minWidth: "250px",
+                backgroundColor: "white"
               }}
             >
-              🎮 Unirse al juego
+              <option value="">-- Selecciona un usuario --</option>
+              {usuariosDisponibles.map((usuario) => (
+                <option key={usuario.username} value={usuario.username}>
+                  {usuario.nombre} ({usuario.username})
+                </option>
+              ))}
+            </select>
+            
+            <button 
+              onClick={iniciarJuego}
+              disabled={!selectedUser}
+              style={{
+                padding: "12px 25px",
+                fontSize: "16px",
+                backgroundColor: selectedUser ? "#4CAF50" : "#ccc",
+                color: "white",
+                border: "none",
+                borderRadius: "8px",
+                cursor: selectedUser ? "pointer" : "not-allowed",
+                fontWeight: "bold"
+              }}
+            >
+              🎮 Generar Cartón
             </button>
           </div>
           
           {jugadores.length > 0 && (
             <div style={{ marginTop: 30 }}>
               <h3>👥 Jugadores conectados: {jugadores.length}</h3>
-              <ul style={{ listStyle: "none", padding: 0 }}>
+              <div style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+                gap: "10px",
+                maxWidth: "600px",
+                margin: "0 auto"
+              }}>
                 {jugadores.map((jugador, index) => (
-                  <li key={index} style={{ margin: "5px 0" }}>
+                  <div key={index} style={{
+                    backgroundColor: "#f8f9fa",
+                    padding: "10px",
+                    borderRadius: "8px",
+                    border: "1px solid #dee2e6"
+                  }}>
                     🎯 {jugador.nombre}
-                  </li>
+                  </div>
                 ))}
-              </ul>
+              </div>
             </div>
           )}
         </div>
       ) : (
         <div>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-            <h2>🎯 Jugador: {nombre}</h2>
+            <h2>🎯 Jugador: {jugadorData.nombre}</h2>
             <div style={{ textAlign: "center" }}>
               {ultimoNumero && (
                 <div style={{ 
@@ -183,6 +460,10 @@ export default function PlayerPage() {
             {/* Cartón de bingo */}
             <div>
               <h3>📋 Tu cartón</h3>
+              <p style={{ fontSize: "14px", color: "#666", marginBottom: "10px" }}>
+                💡 Haz clic en los números anunciados para marcarlos
+              </p>
+              
               <table style={{ border: "2px solid #333", borderCollapse: "collapse" }}>
                 <thead>
                   <tr>
@@ -210,22 +491,51 @@ export default function PlayerPage() {
                     <tr key={fila}>
                       {Array.from({ length: 5 }, (_, col) => {
                         let val = carton[col][fila];
-                        let marcado = val === "★" || numeros.includes(val);
+                        let esLibre = val === "★";
+                        let fueCantado = numeros.includes(val);
+                        let estaMarcado = numerosMarcados.includes(val) || esLibre;
+                        let puedeMarcar = fueCantado && !esLibre && juegoActivo;
+                        
                         return (
                           <td
                             key={col}
+                            onClick={() => puedeMarcar && marcarNumero(val)}
                             style={{
-                              background: marcado ? "#90EE90" : "white",
+                              background: estaMarcado ? "#90EE90" : 
+                                        (fueCantado ? "#ffeb3b" : "white"),
                               width: "60px",
                               height: "60px",
                               textAlign: "center",
                               fontSize: "18px",
                               fontWeight: "bold",
                               border: "1px solid #333",
-                              color: marcado ? "#006400" : "#333"
+                              color: estaMarcado ? "#006400" : 
+                                    (fueCantado ? "#333" : "#666"),
+                              cursor: puedeMarcar ? "pointer" : "default",
+                              transition: "all 0.3s ease",
+                              position: "relative"
                             }}
+                            title={
+                              esLibre ? "Espacio libre" :
+                              fueCantado ? 
+                                (estaMarcado ? "Clic para desmarcar" : "Clic para marcar") :
+                                "Esperando que sea cantado"
+                            }
                           >
                             {val}
+                            {estaMarcado && !esLibre && (
+                              <div style={{
+                                position: "absolute",
+                                top: "50%",
+                                left: "50%",
+                                transform: "translate(-50%, -50%)",
+                                fontSize: "30px",
+                                color: "#006400",
+                                pointerEvents: "none"
+                              }}>
+                                ✓
+                              </div>
+                            )}
                           </td>
                         );
                       })}
@@ -237,36 +547,57 @@ export default function PlayerPage() {
               <div style={{ textAlign: "center", marginTop: 20 }}>
                 <button 
                   onClick={cantarBingo}
+                  disabled={!juegoActivo}
                   style={{
                     padding: "15px 30px",
                     fontSize: "24px",
-                    backgroundColor: "#FF4500",
+                    backgroundColor: juegoActivo ? "#FF4500" : "#ccc",
                     color: "white",
                     border: "none",
                     borderRadius: "10px",
-                    cursor: "pointer",
+                    cursor: juegoActivo ? "pointer" : "not-allowed",
                     fontWeight: "bold",
-                    boxShadow: "0 4px 8px rgba(0,0,0,0.3)"
+                    boxShadow: juegoActivo ? "0 4px 8px rgba(0,0,0,0.3)" : "none",
+                    opacity: juegoActivo ? 1 : 0.5
                   }}
-                  onMouseOver={(e) => e.target.style.backgroundColor = "#FF6347"}
-                  onMouseOut={(e) => e.target.style.backgroundColor = "#FF4500"}
+                  onMouseOver={(e) => juegoActivo && (e.target.style.backgroundColor = "#FF6347")}
+                  onMouseOut={(e) => juegoActivo && (e.target.style.backgroundColor = "#FF4500")}
                 >
                   🎉 ¡BINGO! 🎉
                 </button>
               </div>
+              
+              <div style={{ marginTop: 15, textAlign: "center" }}>
+                <div style={{ display: "flex", gap: "15px", justifyContent: "center", fontSize: "14px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
+                    <div style={{width: "20px", height: "20px", backgroundColor: "#90EE90", border: "1px solid #333"}}></div>
+                    <span>Marcado</span>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
+                    <div style={{width: "20px", height: "20px", backgroundColor: "#ffeb3b", border: "1px solid #333"}}></div>
+                    <span>Cantado</span>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
+                    <div style={{width: "20px", height: "20px", backgroundColor: "white", border: "1px solid #333"}}></div>
+                    <span>Sin cantar</span>
+                  </div>
+                </div>
+              </div>
             </div>
 
             {/* Panel lateral */}
-            <div style={{ minWidth: "200px" }}>
+            <div style={{ minWidth: "250px" }}>
               <div style={{ marginBottom: 20 }}>
                 <h3>📊 Estadísticas</h3>
                 <p>📍 Números cantados: {numeros.length}</p>
+                <p>✅ Números marcados: {numerosMarcados.length}</p>
                 <p>👥 Jugadores: {jugadores.length}</p>
+                <p>🎮 Estado: {juegoActivo ? "🟢 Activo" : "🔴 Pausado"}</p>
               </div>
 
               {numeros.length > 0 && (
                 <div>
-                  <h4>🔢 Últimos números:</h4>
+                  <h4>🔢 Números cantados:</h4>
                   <div style={{ 
                     maxHeight: "200px", 
                     overflowY: "auto",
@@ -275,16 +606,79 @@ export default function PlayerPage() {
                     borderRadius: "5px",
                     backgroundColor: "#f9f9f9"
                   }}>
-                    {numeros.slice(-10).reverse().map((num, index) => (
-                      <div key={index} style={{ 
-                        padding: "5px",
-                        backgroundColor: index === 0 ? "#ffffcc" : "transparent",
-                        borderRadius: "3px",
-                        fontWeight: index === 0 ? "bold" : "normal"
-                      }}>
-                        {num}
+                    <div style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(5, 1fr)",
+                      gap: "5px"
+                    }}>
+                      {numeros.map((num, index) => {
+                        const estaMarcado = numerosMarcados.includes(num);
+                        const enCarton = estaEnCarton(num);
+                        
+                        return (
+                          <div key={index} style={{ 
+                            padding: "8px 4px",
+                            backgroundColor: estaMarcado ? "#90EE90" : 
+                                           (enCarton ? "#ffeb3b" : "#e3f2fd"),
+                            borderRadius: "4px",
+                            textAlign: "center",
+                            fontSize: "12px",
+                            fontWeight: "bold",
+                            color: estaMarcado ? "#006400" : "#333",
+                            border: num === ultimoNumero ? "2px solid #ff6b6b" : "1px solid #ddd"
+                          }}>
+                            {num}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  
+                  <div style={{ 
+                    marginTop: 10, 
+                    fontSize: "12px", 
+                    color: "#666" 
+                  }}>
+                    <div style={{ display: "flex", gap: "10px", justifyContent: "center" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "3px" }}>
+                        <div style={{width: "12px", height: "12px", backgroundColor: "#90EE90", border: "1px solid #333"}}></div>
+                        <span>Marcado</span>
                       </div>
-                    ))}
+                      <div style={{ display: "flex", alignItems: "center", gap: "3px" }}>
+                        <div style={{width: "12px", height: "12px", backgroundColor: "#ffeb3b", border: "1px solid #333"}}></div>
+                        <span>En mi cartón</span>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "3px" }}>
+                        <div style={{width: "12px", height: "12px", backgroundColor: "#e3f2fd", border: "1px solid #333"}}></div>
+                        <span>No tengo</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Lista de otros jugadores */}
+              {jugadores.length > 0 && (
+                <div style={{ marginTop: 20 }}>
+                  <h4>👥 Otros jugadores:</h4>
+                  <div style={{
+                    maxHeight: "150px",
+                    overflowY: "auto"
+                  }}>
+                    {jugadores
+                      .filter(j => j.username !== jugadorData?.username)
+                      .map((jugador, index) => (
+                        <div key={index} style={{
+                          backgroundColor: "#f8f9fa",
+                          margin: "5px 0",
+                          padding: "8px 12px",
+                          borderRadius: "6px",
+                          border: "1px solid #dee2e6",
+                          fontSize: "14px"
+                        }}>
+                          🎯 {jugador.nombre}
+                        </div>
+                      ))}
                   </div>
                 </div>
               )}
