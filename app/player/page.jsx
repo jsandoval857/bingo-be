@@ -116,8 +116,8 @@ export default function PlayerPage() {
 
     // Escuchar BINGO inválido
     socket.on("bingoInvalido", (data) => {
+      // Ya no usamos alert, el estado controlará un componente visual
       setBingoInvalido(true);
-      alert(`❌ ${data.mensaje}`);
       setTimeout(() => setBingoInvalido(false), 5000);
     });
 
@@ -126,6 +126,9 @@ export default function PlayerPage() {
       setJuegoActivo(estado.activo);
       setModoCartonLleno(estado.modoCartonLleno || false);
       setBingoEnVerificacion(estado.bingoEnVerificacion || null);
+      // Las siguientes líneas se pueden eliminar si el estado no se usa en el cliente
+      // setModoCartonLleno(estado.modoCartonLleno || false);
+      // setBingoEnVerificacion(estado.bingoEnVerificacion || null);
     });
 
     // Escuchar reinicio de juego
@@ -353,6 +356,74 @@ export default function PlayerPage() {
         }
       `}</style>
 
+      {/* Overlay de BINGO en verificación */}
+      {bingoEnVerificacion && !bingoGanador && (
+        <div style={{
+          position: "fixed", top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: "rgba(0, 0, 0, 0.7)",
+          display: "flex", justifyContent: "center", alignItems: "center", zIndex: 999
+        }}>
+          <div style={{
+            backgroundColor: "white", padding: "30px", borderRadius: "15px", textAlign: "center",
+            boxShadow: "0 5px 20px rgba(0,0,0,0.2)"
+          }}>
+            <h2 style={{ color: "#ffc107", margin: "0 0 15px 0" }}>
+              🔍 Verificando BINGO...
+            </h2>
+            <p style={{ color: "#333", margin: 0 }}>
+              <b>{bingoEnVerificacion.username}</b> ha cantado BINGO.
+              <br />
+              El juego está pausado mientras se verifica.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Banner de Modo Cartón Lleno */}
+      {modoCartonLleno && !bingoGanador && (
+        <div style={{
+          backgroundColor: "#17a2b8", color: "white", padding: "15px", textAlign: "center",
+          borderRadius: "8px", marginBottom: "20px", fontWeight: "bold", fontSize: "18px"
+        }}>
+          🔥 ¡MODO CARTÓN LLENO ACTIVADO! 🔥
+          <p style={{ fontSize: "14px", margin: "5px 0 0 0", fontWeight: "normal" }}>
+            El objetivo ahora es marcar todos los números de tu cartón.
+          </p>
+        </div>
+      )}
+
+      {/* Notificación de BINGO inválido */}
+      {bingoInvalido && (
+        <div style={{
+          position: "fixed",
+          bottom: "20px",
+          left: "50%",
+          transform: "translateX(-50%)",
+          backgroundColor: "#dc3545",
+          color: "white",
+          padding: "15px 25px",
+          borderRadius: "10px",
+          zIndex: 1001,
+          boxShadow: "0 4px 10px rgba(0,0,0,0.25)",
+          animation: "fadeInOut 5s forwards"
+        }}>
+          ❌ ¡BINGO Inválido! Sigue jugando.
+        </div>
+      )}
+
+      <style jsx>{`
+        @keyframes fadeInOut {
+          0% { opacity: 0; transform: translate(-50%, 20px); }
+          10% { opacity: 1; transform: translate(-50%, 0); }
+          90% { opacity: 1; transform: translate(-50%, 0); }
+          100% { opacity: 0; transform: translate(-50%, 20px); }
+        }
+        @keyframes pulse {
+          0% { transform: scale(1); }
+          50% { transform: scale(1.05); }
+          100% { transform: scale(1); }
+        }
+      `}</style>
       {/* Header */}
       <div style={{ 
         textAlign: "center", 
