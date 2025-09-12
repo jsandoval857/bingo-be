@@ -115,10 +115,16 @@ export default function HomePage() {
       setUltimoNumero(n);
     };
     const handleNumerosAnunciados = (nums: number[]) => {
+      // Si recibimos una lista de números, significa que el juego ya ha comenzado.
       setNumeros(nums);
-      if (nums.length > 0) setUltimoNumero(nums[nums.length - 1]);
+      if (nums.length > 0) {
+        setUltimoNumero(nums[nums.length - 1]);
+        setJuegoIniciado(true); // Clave para restaurar el estado visual
+      }
     };
     const handleBingoEnVerificacion = (data: BingoData) => {
+      // Si hay un bingo en verificación, el juego ya está iniciado.
+      setJuegoIniciado(true);
       bingoSoundRef.current?.play();
       setBingoEnVerificacion(data);
       setJuegoActivo(false);
@@ -127,6 +133,8 @@ export default function HomePage() {
       if (countdownRef.current) clearInterval(countdownRef.current);
     };
     const handleBingoCantado = (data: BingoData) => {
+      // Si se cantó un bingo, el juego ya está iniciado.
+      setJuegoIniciado(true);
       setBingo(data);
       setBingoEnVerificacion(null);
       setJuegoActivo(false);
@@ -134,6 +142,7 @@ export default function HomePage() {
       setModoCartonLleno(false);
     };
     const handleModoCartonLleno = () => {
+      setJuegoIniciado(true);
       setModoCartonLleno(true);
       setBingoEnVerificacion(null);
       setAutoMode(false);
@@ -147,6 +156,10 @@ export default function HomePage() {
       setJuegoActivo(estado.activo);
       setModoCartonLleno(estado.modoCartonLleno || false);
       setBingoEnVerificacion(estado.bingoEnVerificacion || null);
+      // Si el juego no está activo (pausado/finalizado) o hay un bingo en verificación, el juego ya había iniciado.
+      if (!estado.activo || estado.bingoEnVerificacion) {
+        setJuegoIniciado(true);
+      }
     };
 
     socket.on("jugadoresActivos", handleJugadoresActivos);
@@ -159,6 +172,9 @@ export default function HomePage() {
     socket.on("cartonLleno", handleCartonLleno);
     socket.on("bingoRechazado", handleBingoRechazado);
     socket.on("estadoJuego", handleEstadoJuego);
+
+    // Solicitar el estado actual al servidor al conectar/reconectar
+    socket.emit("solicitarEstado");
 
     return () => {
       console.log("🧹 Limpiando eventos del host");

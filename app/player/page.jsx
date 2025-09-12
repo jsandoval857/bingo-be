@@ -169,7 +169,8 @@ export default function PlayerPage() {
     });
 
     // Pedir usuarios disponibles al conectar
-    socket.emit("obtenerUsuarios");
+    // Solicitar el estado completo del juego (incluye números, jugadores, etc.)
+    socket.emit("solicitarEstado");
 
     // Cleanup
     return () => {
@@ -253,6 +254,46 @@ export default function PlayerPage() {
     if (confirmacion) {
       socket.emit("bingo");
     }
+  }
+
+  function generarNuevoCarton() {
+    if (!jugadorData || !socket || !connected) return;
+
+    const confirmacion = window.confirm(
+      "¿Estás seguro de que quieres un nuevo cartón? Perderás todos los números que ya marcaste."
+    );
+
+    if (confirmacion) {
+      const nuevoCarton = generarCarton();
+      setCarton(nuevoCarton);
+      setNumerosMarcados([]); // Esencial resetear los números marcados
+
+      // Actualizar localStorage con el nuevo cartón
+      localStorage.setItem(
+        "bingoPlayerData",
+        JSON.stringify({ username: jugadorData.username, carton: nuevoCarton })
+      );
+
+      // Notificar al servidor del cambio de cartón
+      socket.emit("registrarJugador", { username: jugadorData.username, carton: nuevoCarton });
+    }
+  }
+
+  function desconectar() {
+    // Limpiar localStorage para evitar la reconexión automática
+    localStorage.removeItem("bingoPlayerData");
+
+    // Resetear todo el estado del componente para volver a la pantalla de selección
+    setJugadorData(null);
+    setCarton(null);
+    setSelectedUser("");
+    setNumeros([]);
+    setNumerosMarcados([]);
+    setUltimoNumero(null);
+    setBingoGanador(null);
+    setBingoEnVerificacion(null);
+    setError("");
+    setBingoInvalido(false);
   }
 
   function getLetraBingo(numero) {
@@ -504,6 +545,26 @@ export default function PlayerPage() {
         }}>
           {connected ? "🟢 CONECTADO" : "🔴 DESCONECTADO"}
         </div>
+
+        {jugadorData && (
+          <div style={{
+            position: "absolute",
+            bottom: "10px",
+            right: "20px"
+          }}>
+            <button
+              onClick={desconectar}
+              style={{
+                backgroundColor: "#dc3545",
+                color: "white",
+                padding: "6px 12px",
+                borderRadius: "15px",
+                border: "none",
+                cursor: "pointer",
+                fontSize: "12px"
+              }}>🚪 Salir</button>
+          </div>
+        )}
       </div>
 
       {!carton || !jugadorData ? (
@@ -700,7 +761,7 @@ export default function PlayerPage() {
                 onMarcarNumero={marcarNumero}
               />
               
-              <div style={{ textAlign: "center", marginTop: 20 }}>
+              <div style={{ textAlign: "center", marginTop: 20, display: "flex", justifyContent: "center", alignItems: "center", gap: "15px", flexWrap: "wrap" }}>
                 <button 
                   onClick={cantarBingo}
                   disabled={!juegoActivo}
@@ -720,6 +781,24 @@ export default function PlayerPage() {
                   onMouseOut={(e) => juegoActivo && (e.target.style.backgroundColor = "#FF4500")}
                 >
                   🎉 ¡BINGO! 🎉
+                </button>
+
+                <button
+                  onClick={generarNuevoCarton}
+                  style={{
+                    padding: "10px 20px",
+                    fontSize: "16px",
+                    backgroundColor: "#007bff",
+                    color: "white",
+                    border: "none",
+                    borderRadius: "8px",
+                    cursor: "pointer",
+                    fontWeight: "bold",
+                    boxShadow: "0 2px 5px rgba(0,0,0,0.2)"
+                  }}
+                  title="Genera un nuevo cartón. Se reiniciarán tus números marcados."
+                >
+                  🔄 Nuevo Cartón
                 </button>
               </div>
               

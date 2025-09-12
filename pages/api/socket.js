@@ -2,10 +2,27 @@ import { Server } from "socket.io";
 
 // Lista predefinida de usuarios
 const USUARIOS_REGISTRADOS = [
-  { nombre: "Jose Sandoval", username: "jsandov2" },
-  { nombre: "Gabriel Marchant", username: "gmarchan" },
-  { nombre: "Guido Olave", username: "golave" },
-  { nombre: "Ninoska Dorante", username: "ndorante" }
+  { username: "golave", nombre: "Guido"},
+  { username: "lcuadros", nombre: "Luis []"},
+  { username: "ryevene1", nombre: "Robinson"},
+  { username: "ccabezas", nombre: "Claudia Cabezas"},
+  { username: "gmarchan", nombre: "Gabriel"},
+  { username: "cescob90", nombre: "Cristian"},
+  { username: "jaraya15", nombre: "Jose Luis"},
+  { username: "jsandov2", nombre: "Sandoval"},
+  { username: "jfragoza", nombre: "Juanita"},
+  { username: "ogonzal3", nombre: "Oscar"},
+  { username: "mcarranz", nombre: "Maria Jose"},
+  { username: "oanka", nombre: "Samira"},
+  { username: "cvillal7", nombre: "Claudia Villalobos"},
+  { username: "ahaack", nombre: "Alex"},
+  { username: "pvivanc1", nombre: "Priscilla"},
+  { username: "vfalcon", nombre: "Victor Falcon"},
+  { username: "cgatica2", nombre: "Camilo"},
+  { username: "vcontre1", nombre: "Victor Contreras"},
+  { username: "fcampos3", nombre: "Franklin"},
+  { username: "ndorante", nombre: "Ninoska"},
+  { username: "jvalen19", nombre: "Jaime"},
 ];
 
 // --- Estado del Juego (Volátil) ---
@@ -137,8 +154,24 @@ export default function handler(req, res) {
         // Verificar si el usuario ya está conectado
         const jugadorExistente = jugadores.find(j => j.username === username);
         if (jugadorExistente) {
-          socket.emit("errorRegistro", { mensaje: "Este usuario ya está conectado" });
-          return;
+          // Si el jugador ya existe (p.ej. reconexión o cambio de cartón), actualizamos sus datos
+          console.log(`🔄 Actualizando cartón para ${jugadorExistente.nombre}`);
+          jugadorExistente.carton = carton;
+          jugadorExistente.numerosMarcados = []; // Resetear números marcados al cambiar de cartón
+          jugadorExistente.id = socket.id; // Actualizar el socket ID en caso de reconexión
+          
+          // Notificar a todos sobre los jugadores activos (aunque no cambie la lista, puede que el cartón sí)
+          io.emit("jugadoresActivos", jugadores);
+          
+          // Confirmar al cliente que la actualización fue exitosa
+          socket.emit("registroExitoso", {
+            jugador: {
+              nombre: jugadorExistente.nombre,
+              username: jugadorExistente.username
+            }
+          });
+          // No continuamos para no crear un jugador duplicado
+          return; 
         }
         
         const nuevoJugador = {
@@ -436,6 +469,26 @@ export default function handler(req, res) {
           bingoEnVerificacion: null 
         });
         io.emit("estadoLimpiado");
+      });
+    });
+
+    // Evento para que un cliente (como el host al recargar) solicite el estado completo
+    io.on("connection", (socket) => {
+      socket.on("solicitarEstado", () => {
+        console.log(`ℹ️ Cliente ${socket.id} solicitó estado actual.`);
+        socket.emit("jugadoresActivos", jugadores);
+        socket.emit("usuariosDesconectados", usuariosDesconectados);
+        socket.emit("numerosAnunciados", numerosAnunciados);
+        socket.emit("estadoJuego", { 
+          activo: juegoActivo,
+          modoCartonLleno,
+          bingoEnVerificacion 
+        });
+        const usuariosConectados = jugadores.map(j => j.username);
+        const usuariosDisponibles = USUARIOS_REGISTRADOS.filter(
+          u => !usuariosConectados.includes(u.username)
+        );
+        socket.emit("usuariosDisponibles", usuariosDisponibles);
       });
     });
 
