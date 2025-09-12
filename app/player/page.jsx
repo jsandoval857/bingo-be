@@ -568,7 +568,11 @@ export default function PlayerPage() {
       </div>
 
       {!carton || !jugadorData ? (
-        <div style={{ textAlign: "center", marginTop: 50 }}>
+        <div style={{ textAlign: "center", marginTop: 50,
+              backgroundColor: "white",
+              padding: "20px",
+              borderRadius: "10px",
+              boxShadow: "0 2px 10px rgba(0,0,0,0.1)" }}>
           <h2>Selecciona tu usuario</h2>
           
           {error && (
@@ -652,7 +656,12 @@ export default function PlayerPage() {
       ) : (
         <div>
           {/* Panel superior con último número y números cantados */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
+          <div style={{ 
+            display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, 
+              backgroundColor: "white",
+              padding: "20px",
+              borderRadius: "10px",
+              boxShadow: "0 2px 10px rgba(0,0,0,0.1)" }}>
 
             <div style={{ textAlign: "center" }}>
               {ultimoNumero && (
@@ -746,7 +755,11 @@ export default function PlayerPage() {
           </div>
           
           {/* Cartón de bingo */}
-          <div style={{ display: "flex", justifyContent: "center", alignItems: "center" }}>
+          <div style={{ display: "flex", justifyContent: "center", alignItems: "center", 
+              backgroundColor: "white",
+              padding: "20px",
+              borderRadius: "10px",
+              boxShadow: "0 2px 10px rgba(0,0,0,0.1)" }}>
             <div>
               <h3>📋 Tu cartón</h3>
               <p style={{ fontSize: "12px", color: "#666", marginBottom: "10px" }}>
@@ -821,43 +834,47 @@ export default function PlayerPage() {
             </div>
           </div>
 
-            {/* Panel inferior */}
-            <div style={{ minWidth: "250px" }}>
-              <div style={{ marginBottom: 20 }}>
-                <h3>📊 Estadísticas</h3>
-                <p>📍 Números cantados: {numeros.length}</p>
-                <p>✅ Números marcados: {numerosMarcados.length}</p>
-                <p>👥 Jugadores: {jugadores.length}</p>
-                <p>🎮 Estado: {juegoActivo ? "🟢 Activo" : "🔴 Pausado"}</p>
-              </div>
-
-
-              {/* Lista de otros jugadores */}
-              {jugadores.length > 0 && (
-                <div style={{ marginTop: 20 }}>
-                  <h4>👥 Otros jugadores:</h4>
-                  <div style={{
-                    maxHeight: "150px",
-                    overflowY: "auto"
-                  }}>
-                    {jugadores
-                      .filter(j => j.username !== jugadorData?.username)
-                      .map((jugador, index) => (
-                        <div key={index} style={{
-                          backgroundColor: "#f8f9fa",
-                          margin: "5px 0",
-                          padding: "8px 12px",
-                          borderRadius: "6px",
-                          border: "1px solid #dee2e6",
-                          fontSize: "14px"
-                        }}>
-                          🎯 {jugador.nombre} [@{jugador.username}]
-                        </div>
-                      ))}
-                  </div>
-                </div>
-              )}
+          {/* Panel inferior */}
+          <div style={{ minWidth: "250px", 
+              backgroundColor: "white", marginTop: "20px",
+              padding: "20px",
+              borderRadius: "10px",
+              boxShadow: "0 2px 10px rgba(0,0,0,0.1)" }}>
+            <div style={{ marginBottom: 20 }}>
+              <h3>📊 Estadísticas</h3>
+              <p>📍 Números cantados: {numeros.length}</p>
+              <p>✅ Números marcados: {numerosMarcados.length}</p>
+              <p>👥 Jugadores: {jugadores.length}</p>
+              <p>🎮 Estado: {juegoActivo ? "🟢 Activo" : "🔴 Pausado"}</p>
             </div>
+
+
+            {/* Lista de otros jugadores */}
+            {jugadores.length > 0 && (
+              <div style={{ marginTop: 20 }}>
+                <h4>👥 Otros jugadores:</h4>
+                <div style={{
+                  maxHeight: "150px",
+                  overflowY: "auto"
+                }}>
+                  {jugadores
+                    .filter(j => j.username !== jugadorData?.username)
+                    .map((jugador, index) => (
+                      <div key={index} style={{
+                        backgroundColor: "#f8f9fa",
+                        margin: "5px 0",
+                        padding: "8px 12px",
+                        borderRadius: "6px",
+                        border: "1px solid #dee2e6",
+                        fontSize: "14px"
+                      }}>
+                        🎯 {jugador.nombre} [@{jugador.username}]
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
